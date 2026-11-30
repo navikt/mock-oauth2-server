@@ -18,7 +18,7 @@ val kotestVersion = "6.2.7"
 val bouncyCastleVersion = "1.87"
 val httpCore5Version = "5.5"
 val springBootVersion = "4.2.0"
-val reactorTestVersion = "3.8.8"
+val reactorTestVersion = "3.9.0"
 val ktorVersion = "3.6.2"
 
 val mainClassKt = "no.nav.security.mock.oauth2.StandaloneMockOAuth2ServerKt"
