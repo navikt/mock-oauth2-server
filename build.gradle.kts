@@ -29,7 +29,7 @@ plugins {
     id("se.patrikerdes.use-latest-versions") version "0.2.19"
     id("io.github.ben-manes.versions") version "0.67.0"
     id("org.jmailen.kotlinter") version "5.7.0"
-    id("com.google.cloud.tools.jib") version "3.5.4"
+    id("com.google.cloud.tools.jib") version "3.5.5"
     id("com.vanniktech.maven.publish") version "0.37.0"
     id("org.jetbrains.dokka") version "2.3.0"
     id("io.github.usefulness.maven-sympathy") version "0.3.0"
