@@ -29,7 +29,7 @@
 - [Customizing tokens](#customizing-tokens)
 - [More features](#more-features): HTTPS, CORS, Debugger
 - [Configuration Reference](#configuration-reference)
-- [API Reference](#api-reference)
+- [API Reference](#api-reference): endpoints and [what each endpoint checks](#what-each-endpoint-checks)
 - [Troubleshooting](#troubleshooting)
 - [Contact](#contact) · [Contributing](#contributing) · [License](#license) · [Migration guide](#migration-guide)
 
@@ -100,7 +100,7 @@ Discovery: `http://localhost:8080/default/.well-known/openid-configuration`
 
 ## What it does
 
-mock-oauth2-server lets you test applications that depend on a real OAuth2/OpenID Connect server without disabling security. It issues signed JWTs that are verifiable through standard JWKS and discovery endpoints, so your app does not need any special test configuration.
+mock-oauth2-server lets you test applications that depend on a real OAuth2/OpenID Connect server without disabling security. It issues signed JWTs that are verifiable through standard JWKS and discovery endpoints, so your app does not need any special test configuration. See [What each endpoint checks](#what-each-endpoint-checks) for which mistakes the mock catches and which it lets through.
 
 It supports multi-issuer setups, all major OAuth2 grant types, token customization, and runs both embedded in JVM tests and as a standalone process in Docker Compose.
 
@@ -686,14 +686,23 @@ Additional token provider options:
 
 ## API Reference
 
-### Well-known endpoints
+### Endpoints
 
-The first path segment in any URL is the `issuerId`. Both OIDC and OAuth2 AS metadata endpoints are served:
+The first path segment in any URL is the `issuerId`. Every issuer has its own set of endpoints.
 
-```text
-GET /{issuerId}/.well-known/openid-configuration
-GET /{issuerId}/.well-known/oauth-authorization-server
-```
+| Endpoint | Method | Path | Spec |
+|---|---|---|---|
+| OIDC discovery | `GET` | `/{issuerId}/.well-known/openid-configuration` | [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html) |
+| OAuth2 server metadata | `GET` | `/{issuerId}/.well-known/oauth-authorization-server` | [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) |
+| JWKS | `GET` | `/{issuerId}/jwks` | [RFC 7517](https://datatracker.ietf.org/doc/html/rfc7517) |
+| Authorize | `GET` | `/{issuerId}/authorize` | [RFC 6749 §4.1](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1), [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636), [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) |
+| Token | `POST` | `/{issuerId}/token` | [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749), [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523), [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) |
+| UserInfo | `GET`, `POST` | `/{issuerId}/userinfo` | [OpenID Connect Core §5.3](https://openid.net/specs/openid-connect-core-1_0.html#UserInfo), [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750) |
+| Introspect | `POST` | `/{issuerId}/introspect` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662) |
+| Revoke | `POST` | `/{issuerId}/revoke` | [RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009) |
+| End session | `GET` | `/{issuerId}/endsession` | [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html) |
+| Debugger | `GET` | `/{issuerId}/debugger` | see [Debugger](#debugger) |
+| Health check (standalone) | `GET` | `/isalive` |  |
 
 <details>
 <summary>View example response for <code>http://localhost:8080/default/.well-known/openid-configuration</code></summary>
@@ -707,21 +716,68 @@ GET /{issuerId}/.well-known/oauth-authorization-server
    "userinfo_endpoint": "http://localhost:8080/default/userinfo",
    "introspection_endpoint": "http://localhost:8080/default/introspect",
    "revocation_endpoint": "http://localhost:8080/default/revoke",
-   "end_session_endpoint": "http://localhost:8080/default/endsession"
+   "end_session_endpoint": "http://localhost:8080/default/endsession",
+   "response_types_supported": ["code"],
+   "response_modes_supported": ["query", "fragment", "form_post"],
+   "subject_types_supported": ["public"],
+   "id_token_signing_alg_values_supported": ["RS256"],
+   "code_challenge_methods_supported": ["plain", "S256"],
+   "request_uri_parameter_supported": false
 }
 ```
 
 </details>
 
-### Endpoint notes
+### What each endpoint checks
 
-**Authorize** (`GET /{issuerId}/authorize`) only supports `response_type=code`. Errors are sent to `redirect_uri` with `error` and `state`, using the requested `response_mode`, or the default of the `response_type` (`fragment` for types such as `token` and `code id_token`). Some errors, such as `invalid_target` and `not_found` for a misconfigured login page, are always returned as JSON. A JSON `400` is returned instead when `client_id` or `redirect_uri` is missing, when `redirect_uri` is not an absolute URI, or when `response_mode` is `form_post` and `redirect_uri` is not an HTTP(S) URL. Only the `query`, `fragment` and `form_post` response modes are supported; any other `response_mode` returns a JSON `400 invalid_request`. `request` and `request_uri` are not supported and return `request_not_supported` and `request_uri_not_supported`.
+The mock rejects the same mistakes a real authorization server rejects, so your tests catch them. It has no client registry and does not validate secrets, so some checks a real server makes are skipped. Those are listed under **Does not check**: test them against your real server.
 
-**Introspect** (`POST /{issuerId}/introspect`) requires an `Authorization` header. Either `Authorization: Bearer <token>` or `Authorization: Basic <credentials>` is accepted. Requests without it will receive `401 invalid_client`.
+**Authorize** (`GET /{issuerId}/authorize`)
 
-**Token** (`POST /{issuerId}/token`) does not validate the incoming token in the JWT Bearer Grant (`assertion`) or the Token Exchange Grant (`subject_token`). The signature, `exp` and `aud` are not checked, so a token from any issuer, or an expired one, is accepted. Its claims are copied to the new token, which gets a new `iss`, `aud`, `exp`, `iat`, `nbf` and `jti`. RFC 7523 section 3 and RFC 8693 section 2.1 require this validation from a real authorization server. The mock skips it so that tests can exchange tokens from other issuers. Validate these tokens in your own application, not by relying on the mock to reject them.
+- **Checks:**
+  - Only `response_type=code` is supported. The implicit and hybrid flows return `unsupported_response_type`.
+  - `scope` must contain `openid`.
+  - `redirect_uri` must be an absolute URI.
+  - `response_mode` must be `query`, `fragment` or `form_post`. With `form_post`, `redirect_uri` must be an HTTP(S) URL.
+  - `code_challenge_method` must be `plain` or `S256`.
+  - `request` and `request_uri` return `request_not_supported` and `request_uri_not_supported`.
+  - With `interactiveLogin`, `prompt=none` returns `login_required`.
+- **Errors:** they are sent to `redirect_uri` with `error` and `state`, using the requested `response_mode` or the default of the `response_type` (`fragment` for types such as `token` and `code id_token`). A JSON `400` is returned instead when `client_id` or `redirect_uri` is missing or invalid. Some errors, such as `not_found` for a misconfigured login page, are always returned as JSON.
+- **Does not check:** whether `client_id` and `redirect_uri` are registered. Any value is accepted.
 
-**Revocation** (`POST /{issuerId}/revoke`) requires client authentication or, for public clients, a nonblank `client_id`; missing identification returns `401 invalid_client`. The mock identifies clients without validating credentials against a client registry. Client authentication takes precedence over a conflicting `client_id`. A refresh token is removed only for the client that obtained it. An unknown token or a token owned by another client returns `200` with an empty body without revoking anything. `token_type_hint` is optional and may be `refresh_token` or `access_token`; access tokens are self-contained JWTs and stay valid until they expire. Any other hint returns `400 unsupported_token_type`.
+**Token** (`POST /{issuerId}/token`)
+
+- **Checks:**
+  - An authorization code can be used once, expires after 10 minutes, and only works for the issuer, `client_id` and `redirect_uri` it was issued for. Using a code a second time revokes the refresh token issued from it.
+  - The PKCE `code_verifier` must match the `code_challenge`.
+  - A refresh token only works for the issuer and client it was issued to, and the requested `scope` cannot be wider than the original grant.
+  - The Client Credentials Grant requires client authentication.
+  - Parameters sent more than once are rejected.
+  - Token responses are sent with `Cache-Control: no-store`.
+- **Does not check:**
+  - Client secrets, and the signature of a `client_assertion`. For the Token Exchange Grant the `client_assertion` claims (`iss`, `sub`, `aud`, `exp`) are checked.
+  - The incoming token in the JWT Bearer Grant (`assertion`) and the Token Exchange Grant (`subject_token`). Its signature, `exp` and `aud` are not checked, so a token from any issuer, or an expired one, is accepted. Its claims are copied to the new token, which gets a new `iss`, `aud`, `exp`, `iat`, `nbf` and `jti`. A real server must validate it ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), so validate these tokens in your own application.
+  - The username and password in the Resource Owner Password Credentials Grant.
+
+**UserInfo** (`GET` or `POST /{issuerId}/userinfo`)
+
+- **Checks:** the access token must be sent as `Authorization: Bearer <token>`, signed by the server, issued by this issuer and not expired. Otherwise it returns `401` with a `WWW-Authenticate` header.
+- **Does not check:** whether the access token was revoked. The response holds all claims of the access token.
+
+**Introspect** (`POST /{issuerId}/introspect`)
+
+- **Checks:** the request must have an `Authorization: Bearer <token>` or `Authorization: Basic <credentials>` header, otherwise it returns `401 invalid_client`. A token with an invalid signature, from another issuer, or expired returns `"active": false`.
+- **Does not check:** the credentials in the header, and whether the access token was revoked. Refresh tokens always return `"active": false`.
+
+**Revocation** (`POST /{issuerId}/revoke`)
+
+- **Checks:** client authentication or, for public clients, a nonblank `client_id` is required, otherwise it returns `401 invalid_client`. Client authentication takes precedence over a conflicting `client_id`. A refresh token is removed only for the client that obtained it. An unknown token, or a token owned by another client, returns `200` with an empty body without revoking anything. `token_type_hint` may be `refresh_token` or `access_token`, any other hint returns `400 unsupported_token_type`.
+- **Does not check:** client credentials. Access tokens are self-contained JWTs and stay valid until they expire.
+
+**End session** (`GET /{issuerId}/endsession`)
+
+- **Checks:** with `post_logout_redirect_uri` the server redirects there and adds `state` if it was sent. Without it the server returns a "logged out" page.
+- **Does not check:** whether `post_logout_redirect_uri` is registered, and `id_token_hint`. Parameters are read from the query string only.
 
 ### Server URL methods (Kotlin/Java API)
 
@@ -745,15 +801,13 @@ server.baseUrl()                                       // server root URL
 
 ## Troubleshooting
 
-**Your app rejects the token because of the issuer.** The `iss` claim is built from the host used to call the server. Your app and whoever fetches the token must use the same host, see [Docker Compose](#docker-compose).
-
-**The authorize endpoint shows a login page.** The standalone server and Docker image enable `interactiveLogin` by default. Set `JSON_CONFIG={"interactiveLogin": false}` to get a redirect with a code directly.
-
-**The code exchange returns `invalid_grant`.** Authorization codes can only be used once, so a retried or repeated token request fails. A code also expires 10 minutes after it was issued, and at most `authorizationCodeLimit` unredeemed codes are kept (10,000 by default), so the oldest is dropped beyond that.
-
-**The refresh grant returns `invalid_grant`.** A refresh token expires `refreshTokenExpiry` seconds after it was issued or last used (24 hours by default), and once more than `refreshTokenLimit` tokens are kept the least recently used is dropped. Set either to `0` to turn it off. Using an authorization code a second time at the issuer that issued it revokes the refresh token issued from it, including rotated tokens. Reusing it at another issuer returns `400 invalid_grant` without revoking those refresh tokens.
-
-**Fetching the JWKS over HTTPS fails with `PKIX path building failed`.** Your app doesn't trust the server's certificate, see [Make your app trust the server's certificate](#make-your-app-trust-the-servers-certificate).
+| Symptom | Cause and fix |
+|---|---|
+| Your app rejects the token because of the issuer | The `iss` claim is built from the host used to call the server. Your app and whoever fetches the token must use the same host, see [Docker Compose](#docker-compose). |
+| The authorize endpoint shows a login page | The standalone server and Docker image enable `interactiveLogin` by default. Set `JSON_CONFIG={"interactiveLogin": false}` to get a redirect with a code directly. |
+| The code exchange returns `invalid_grant` | Authorization codes can only be used once, so a retried or repeated token request fails. A code also expires 10 minutes after it was issued, and at most `authorizationCodeLimit` unredeemed codes are kept (10,000 by default), so the oldest is dropped beyond that. |
+| The refresh grant returns `invalid_grant` | A refresh token expires `refreshTokenExpiry` seconds after it was issued or last used (24 hours by default), and once more than `refreshTokenLimit` tokens are kept the least recently used is dropped. Set either to `0` to turn it off. Using an authorization code a second time at the issuer that issued it revokes the refresh token issued from it, including rotated tokens. Reusing it at another issuer returns `400 invalid_grant` without revoking those refresh tokens. |
+| Fetching the JWKS over HTTPS fails with `PKIX path building failed` | Your app doesn't trust the server's certificate, see [Make your app trust the server's certificate](#make-your-app-trust-the-servers-certificate). |
 
 ---
 
