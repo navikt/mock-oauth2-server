@@ -680,7 +680,7 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
 | UserInfo | `GET`, `POST` | `/{issuerId}/userinfo` | [OpenID Connect Core §5.3](https://openid.net/specs/openid-connect-core-1_0.html#UserInfo), [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750) |
 | Introspect | `POST` | `/{issuerId}/introspect` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662) |
 | Revoke | `POST` | `/{issuerId}/revoke` | [RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009) |
-| End session | `GET` | `/{issuerId}/endsession` | [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html) |
+| End session | `GET`, `POST` | `/{issuerId}/endsession` | [OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html) |
 | Debugger | `GET`, `POST` | `/{issuerId}/debugger` | see [Debugger](#debugger) |
 | Debugger callback | `GET`, `POST` | `/{issuerId}/debugger/callback` | see [Debugger](#debugger) |
 | Health check (standalone) | `GET` | `/isalive` |  |
