@@ -703,7 +703,9 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
    "subject_types_supported": ["public"],
    "id_token_signing_alg_values_supported": ["RS256"],
    "code_challenge_methods_supported": ["plain", "S256"],
-   "request_uri_parameter_supported": false
+   "request_uri_parameter_supported": false,
+   "scopes_supported": ["openid"],
+   "claims_supported": ["sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid"]
 }
 ```
 

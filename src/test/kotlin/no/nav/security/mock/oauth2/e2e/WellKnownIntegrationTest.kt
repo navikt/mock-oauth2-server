@@ -54,9 +54,15 @@ class WellKnownIntegrationTest {
     }
 
     @Test
-    fun `well-known should advertise the openid scope`() {
+    fun `both discovery documents should advertise the openid scope and the claims the server issues`() {
         withMockOAuth2Server {
-            client.get(this.wellKnownUrl("default")).parse<WellKnown>().scopesSupported shouldContainExactly listOf("openid")
+            listOf(wellKnownUrl("default"), oauth2AuthorizationServerMetadataUrl("default")).forEach { url ->
+                val metadata = jacksonObjectMapper().readValue<Map<String, Any>>(client.get(url).body.string())
+                url.asClue {
+                    metadata["scopes_supported"] shouldBe listOf("openid")
+                    metadata["claims_supported"] shouldBe listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid")
+                }
+            }
         }
     }
 
