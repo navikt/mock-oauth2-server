@@ -14,47 +14,6 @@
 
 ---
 
-## Table of Contents
-
-- [Quick Start](#quick-start)
-- [What it does](#what-it-does)
-- [Supported Flows](#supported-flows)
-- [Using it in JVM tests](#using-it-in-jvm-tests)
-  - [Starting and stopping the server](#starting-and-stopping-the-server)
-  - [Issuing tokens directly](#issuing-tokens-directly)
-  - [Testing Authorization Code Flow](#testing-authorization-code-flow-user-login)
-  - [Spring Boot](#spring-boot)
-  - [Verifying requests made to the server](#verifying-requests-made-to-the-server)
-  - [Controlling token time](#controlling-token-time)
-  - [Multi-issuer setup](#multi-issuer-setup)
-  - [More examples](#more-examples)
-- [Running it with Docker](#running-it-with-docker)
-  - [Standalone](#standalone)
-  - [Docker Compose](#docker-compose)
-- [Customizing tokens](#customizing-tokens)
-  - [Request mappings via JSON_CONFIG](#request-mappings-via-json_config)
-  - [Auto-added claims](#auto-added-claims)
-  - [`aud` claim resolution](#aud-claim-resolution)
-- [More features](#more-features)
-  - [HTTPS](#https)
-  - [CORS](#cors)
-  - [Debugger](#debugger)
-- [Configuration Reference](#configuration-reference)
-  - [Standalone ENV variables](#standalone-env-variables)
-  - [JSON_CONFIG properties](#json_config-properties)
-- [API Reference](#api-reference)
-  - [Endpoints](#endpoints)
-  - [What each endpoint checks](#what-each-endpoint-checks)
-  - [Server URL methods](#server-url-methods-kotlinjava-api)
-  - [Full API documentation](#full-api-documentation)
-- [Troubleshooting](#troubleshooting)
-- [Contact](#contact)
-- [Contributing](#contributing)
-- [License](#license)
-- [Migration guide](#migration-guide)
-
----
-
 ## Quick Start
 
 Add the dependency:
@@ -750,54 +709,18 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
 
 ### What each endpoint checks
 
-The mock rejects the same mistakes a real authorization server rejects, so your tests catch them. It has no client registry and does not validate secrets, so some checks a real server makes are skipped. Those are listed under **Does not check**: test them against your real server.
+The mock rejects invalid requests like a real authorization server, so your tests catch them. It has no client registry, so some checks are skipped. Test those against your real server.
 
-**Authorize** (`GET /{issuerId}/authorize`)
+| Endpoint | Checks like a real server | Does not check |
+|---|---|---|
+| Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
+| Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
+| UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
+| Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
+| Revoke | that the client is identified, and that a refresh token belongs to that client | client credentials; access tokens stay valid until they expire |
+| End session | — | whether `post_logout_redirect_uri` is registered, `id_token_hint` |
 
-- **Checks:**
-  - Only `response_type=code` is supported. The implicit and hybrid flows return `unsupported_response_type`.
-  - `scope` must contain `openid`.
-  - `redirect_uri` must be an absolute URI.
-  - `response_mode` must be `query`, `fragment` or `form_post`. With `form_post`, `redirect_uri` must be an HTTP(S) URL.
-  - `code_challenge_method` must be `plain` or `S256`.
-  - `request` and `request_uri` return `request_not_supported` and `request_uri_not_supported`.
-  - With `interactiveLogin`, `prompt=none` returns `login_required`.
-- **Errors:** they are sent to `redirect_uri` with `error` and `state`, using the requested `response_mode` or the default of the `response_type` (`fragment` for types such as `token` and `code id_token`). A JSON `400` is returned instead when `client_id` or `redirect_uri` is missing or invalid. Some errors, such as `not_found` for a misconfigured login page, are always returned as JSON.
-- **Does not check:** whether `client_id` and `redirect_uri` are registered. Any value is accepted.
-
-**Token** (`POST /{issuerId}/token`)
-
-- **Checks:**
-  - An authorization code can be used once, expires after 10 minutes, and only works for the issuer, `client_id` and `redirect_uri` it was issued for. Using a code a second time revokes the refresh token issued from it.
-  - The PKCE `code_verifier` must match the `code_challenge`.
-  - A refresh token only works for the issuer and client it was issued to, and the requested `scope` cannot be wider than the original grant.
-  - The Client Credentials Grant requires client authentication.
-  - Parameters sent more than once are rejected.
-  - Token responses are sent with `Cache-Control: no-store`.
-- **Does not check:**
-  - Client secrets, and the signature of a `client_assertion`. For the Token Exchange Grant the `client_assertion` claims (`iss`, `sub`, `aud`, `exp`) are checked.
-  - The incoming token in the JWT Bearer Grant (`assertion`) and the Token Exchange Grant (`subject_token`). Its signature, `exp` and `aud` are not checked, so a token from any issuer, or an expired one, is accepted. Its claims are copied to the new token, which gets a new `iss`, `aud`, `exp`, `iat`, `nbf` and `jti`. A real server must validate it ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), so validate these tokens in your own application.
-  - The username and password in the Resource Owner Password Credentials Grant.
-
-**UserInfo** (`GET` or `POST /{issuerId}/userinfo`)
-
-- **Checks:** the access token must be sent as `Authorization: Bearer <token>`, signed by the server, issued by this issuer and not expired. Otherwise it returns `401` with a `WWW-Authenticate` header.
-- **Does not check:** whether the access token was revoked. The response holds all claims of the access token.
-
-**Introspect** (`POST /{issuerId}/introspect`)
-
-- **Checks:** the request must have an `Authorization: Bearer <token>` or `Authorization: Basic <credentials>` header, otherwise it returns `401 invalid_client`. A token with an invalid signature, from another issuer, or expired returns `"active": false`.
-- **Does not check:** the credentials in the header, and whether the access token was revoked. Refresh tokens always return `"active": false`.
-
-**Revocation** (`POST /{issuerId}/revoke`)
-
-- **Checks:** client authentication or, for public clients, a nonblank `client_id` is required, otherwise it returns `401 invalid_client`. Client authentication takes precedence over a conflicting `client_id`. A refresh token is removed only for the client that obtained it. An unknown token, or a token owned by another client, returns `200` with an empty body without revoking anything. `token_type_hint` may be `refresh_token` or `access_token`, any other hint returns `400 unsupported_token_type`.
-- **Does not check:** client credentials. Access tokens are self-contained JWTs and stay valid until they expire.
-
-**End session** (`GET /{issuerId}/endsession`)
-
-- **Checks:** with `post_logout_redirect_uri` the server redirects there and adds `state` if it was sent. Without it the server returns a "logged out" page.
-- **Does not check:** whether `post_logout_redirect_uri` is registered, and `id_token_hint`. Parameters are read from the query string only.
+Validate the `assertion` and `subject_token` in your own application: a real server must check their signature, `exp` and `aud` ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), but the mock accepts a token from any issuer, or an expired one.
 
 ### Server URL methods (Kotlin/Java API)
 
