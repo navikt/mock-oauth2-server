@@ -55,9 +55,9 @@ class EndSessionIntegrationTest {
     @Test
     fun `end session request sent with post should redirect to post_logout_redirect_uri from the form with state`() {
         withMockOAuth2Server {
-            client.post(endSessionEndpointUrl("default"), mapOf("post_logout_redirect_uri" to "http://localhost/bye", "state" to "s1")).use {
+            client.post(endSessionEndpointUrl("default"), mapOf("post_logout_redirect_uri" to "http://localhost/bye", "state" to " s1 ")).use {
                 it.code shouldBe 302
-                it.headers["location"] shouldBe "http://localhost/bye?state=s1"
+                it.headers["location"] shouldBe "http://localhost/bye?state=%20s1%20"
             }
         }
     }

@@ -40,6 +40,7 @@ import no.nav.security.mock.oauth2.extensions.requireSupportedCodeChallengeMetho
 import no.nav.security.mock.oauth2.extensions.requireSupportedResponseMode
 import no.nav.security.mock.oauth2.extensions.requireSupportedResponseType
 import no.nav.security.mock.oauth2.extensions.toIssuerUrl
+import no.nav.security.mock.oauth2.extensions.urlDecode
 import no.nav.security.mock.oauth2.grant.AuthorizationCodeHandler
 import no.nav.security.mock.oauth2.grant.ClientCredentialsGrantHandler
 import no.nav.security.mock.oauth2.grant.GrantHandler
@@ -288,7 +289,14 @@ class OAuth2HttpRequestHandler(
             } ?: html("logged out")
         }
 
-    private fun OAuth2HttpRequest.endSessionParameter(name: String): String? = url.queryParameter(name) ?: formParameters.get(name)
+    private fun OAuth2HttpRequest.endSessionParameter(name: String): String? = url.queryParameter(name) ?: formParameterAsSent(name)
+
+    private fun OAuth2HttpRequest.formParameterAsSent(name: String): String? =
+        body
+            ?.split("&")
+            ?.map { it.split("=", limit = 2) }
+            ?.firstOrNull { it.size == 2 && it[0].urlDecode() == name }
+            ?.let { it[1].urlDecode() }
 
     private fun Route.Builder.revocation(refreshTokenManager: RefreshTokenManager) =
         post(REVOKE) {
