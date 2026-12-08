@@ -61,7 +61,11 @@ data class OAuth2HttpRequest(
             this.asNimbusHTTPRequest(),
         )
 
-    fun asAuthenticationRequest(): AuthenticationRequest = AuthenticationRequest.parse(this.url.toUri())
+    fun asAuthenticationRequest(): AuthenticationRequest = AuthenticationRequest.parse(authorizationRequestUrl().toUri())
+
+    internal fun isFormPostedAuthorizationRequest(): Boolean = method == "POST" && url.query == null
+
+    internal fun authorizationRequestUrl(): HttpUrl = if (isFormPostedAuthorizationRequest()) url.newBuilder().encodedQuery(body.orEmpty()).build() else url
 
     fun grantType(): GrantType =
         this.formParameters.map["grant_type"]

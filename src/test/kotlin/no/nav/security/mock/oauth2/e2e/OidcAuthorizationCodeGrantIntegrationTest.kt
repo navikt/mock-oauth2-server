@@ -24,6 +24,7 @@ import no.nav.security.mock.oauth2.testutils.subject
 import no.nav.security.mock.oauth2.testutils.toTokenResponse
 import no.nav.security.mock.oauth2.testutils.tokenRequest
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
+import no.nav.security.mock.oauth2.withMockOAuth2Server
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -42,6 +43,16 @@ class OidcAuthorizationCodeGrantIntegrationTest {
         server.shutdown()
     }
 
+    private val authenticationRequestForm =
+        mapOf(
+            "client_id" to "client1",
+            "response_type" to "code",
+            "redirect_uri" to "http://mycallback",
+            "scope" to "openid",
+            "state" to "mystate",
+            "nonce" to "n1",
+        )
+
     @Test
     fun `authentication request should return 302 with redirectUri as location and query params state and code`() {
         client
@@ -55,6 +66,30 @@ class OidcAuthorizationCodeGrantIntegrationTest {
                     it?.queryParameter("state") shouldBe "mystate"
                 }
             }
+    }
+
+    @Test
+    fun `authentication request sent with post should return 302 with redirectUri as location and query params state and code`() {
+        client.post(server.authorizationEndpointUrl("default"), authenticationRequestForm).asClue { response ->
+            response.code shouldBe 302
+            response.headers["location"]?.toHttpUrl().asClue {
+                it.toString() shouldStartWith "http://mycallback"
+                it?.queryParameterNames shouldContainExactly setOf("code", "state")
+                it?.queryParameter("state") shouldBe "mystate"
+            }
+        }
+    }
+
+    @Test
+    fun `authentication request sent with post should redirect with 303 to the same request as get when the login page is shown`() {
+        withMockOAuth2Server(OAuth2Config(interactiveLogin = true)) {
+            client.post(authorizationEndpointUrl("default"), authenticationRequestForm).asClue { response ->
+                response.code shouldBe 303
+                val location = checkNotNull(response.headers["location"]).toHttpUrl()
+                location.encodedPath shouldBe authorizationEndpointUrl("default").encodedPath
+                authenticationRequestForm.forEach { (name, value) -> location.queryParameter(name) shouldBe value }
+            }
+        }
     }
 
     @ParameterizedTest
