@@ -46,8 +46,17 @@ class WellKnownIntegrationTest {
                         "id_token_signing_alg_values_supported",
                         "code_challenge_methods_supported",
                         "request_uri_parameter_supported",
+                        "scopes_supported",
+                        "claims_supported",
                     )
             }
+        }
+    }
+
+    @Test
+    fun `well-known should advertise the openid scope`() {
+        withMockOAuth2Server {
+            client.get(this.wellKnownUrl("default")).parse<WellKnown>().scopesSupported shouldContainExactly listOf("openid")
         }
     }
 
