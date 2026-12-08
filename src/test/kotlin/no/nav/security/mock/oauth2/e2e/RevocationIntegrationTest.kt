@@ -12,6 +12,7 @@ import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.basicAuthHeaders
 import no.nav.security.mock.oauth2.testutils.client
 import no.nav.security.mock.oauth2.testutils.clientAssertion
+import no.nav.security.mock.oauth2.testutils.parse
 import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.testutils.subject
 import no.nav.security.mock.oauth2.testutils.toTokenResponse
@@ -216,7 +217,9 @@ class RevocationIntegrationTest {
                     ),
                 ).use {
                     it.code shouldBe 400
-                    it.body.string() shouldContain "invalid_request"
+                    val error = it.parse<Map<String, Any>>()
+                    error["error"] shouldBe "invalid_request"
+                    error["error_description"].toString() shouldContain "Invalid client_assertion JWT: "
                 }
             refresh(refreshToken).accessToken?.subject shouldBe initialSubject
         }
