@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.mock.oauth2.testutils.client
 import no.nav.security.mock.oauth2.testutils.get
+import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.withMockOAuth2Server
 import okhttp3.HttpUrl
 import org.junit.jupiter.api.Test
@@ -47,6 +48,16 @@ class EndSessionIntegrationTest {
             client.get(endSessionUrl("http://localhost/bye?a=1", null)).use {
                 it.code shouldBe 302
                 it.headers["location"] shouldBe "http://localhost/bye?a=1"
+            }
+        }
+    }
+
+    @Test
+    fun `end session request sent with post should redirect to post_logout_redirect_uri from the form with state`() {
+        withMockOAuth2Server {
+            client.post(endSessionEndpointUrl("default"), mapOf("post_logout_redirect_uri" to "http://localhost/bye", "state" to "s1")).use {
+                it.code shouldBe 302
+                it.headers["location"] shouldBe "http://localhost/bye?state=s1"
             }
         }
     }

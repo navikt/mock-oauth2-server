@@ -279,14 +279,16 @@ class OAuth2HttpRequestHandler(
     private fun Route.Builder.endSession() =
         any(END_SESSION) {
             log.debug { "handle end session request $it" }
-            it.url.queryParameter("post_logout_redirect_uri")?.let { postLogoutRedirectUri ->
-                it.url.queryParameter("state")?.let { state ->
+            it.endSessionParameter("post_logout_redirect_uri")?.let { postLogoutRedirectUri ->
+                it.endSessionParameter("state")?.let { state ->
                     val separator = if ("?" in postLogoutRedirectUri) "&" else "?"
                     val encodedState = URLEncoder.encode(state, Charsets.UTF_8).replace("+", "%20")
                     redirect("$postLogoutRedirectUri${separator}state=$encodedState")
                 } ?: redirect(postLogoutRedirectUri)
             } ?: html("logged out")
         }
+
+    private fun OAuth2HttpRequest.endSessionParameter(name: String): String? = url.queryParameter(name) ?: formParameters.get(name)
 
     private fun Route.Builder.revocation(refreshTokenManager: RefreshTokenManager) =
         post(REVOKE) {
