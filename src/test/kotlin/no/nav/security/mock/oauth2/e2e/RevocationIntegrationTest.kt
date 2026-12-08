@@ -194,7 +194,7 @@ class RevocationIntegrationTest {
     }
 
     @Test
-    fun `revocation request with malformed client authentication should return 400 invalid_request and keep the token`() {
+    fun `revocation request with malformed client authentication should be rejected and keep the token`() {
         withMockOAuth2Server {
             val refreshToken = checkNotNull(login().refreshToken)
             client
@@ -203,8 +203,8 @@ class RevocationIntegrationTest {
                     Headers.headersOf("Authorization", "Basic bm9jb2xvbg=="),
                     mapOf("client_id" to "id", "token" to refreshToken),
                 ).use {
-                    it.code shouldBe 400
-                    it.body.string() shouldContain "invalid_request"
+                    it.code shouldBe 401
+                    it.body.string() shouldContain "invalid_client"
                 }
             client
                 .post(
