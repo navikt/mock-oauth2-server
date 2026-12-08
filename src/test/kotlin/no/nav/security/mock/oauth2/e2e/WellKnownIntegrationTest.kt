@@ -46,7 +46,22 @@ class WellKnownIntegrationTest {
                         "id_token_signing_alg_values_supported",
                         "code_challenge_methods_supported",
                         "request_uri_parameter_supported",
+                        "scopes_supported",
+                        "claims_supported",
                     )
+            }
+        }
+    }
+
+    @Test
+    fun `both discovery documents should advertise the openid scope and the claims the server issues`() {
+        withMockOAuth2Server {
+            listOf(wellKnownUrl("default"), oauth2AuthorizationServerMetadataUrl("default")).forEach { url ->
+                val metadata = jacksonObjectMapper().readValue<Map<String, Any>>(client.get(url).body.string())
+                url.asClue {
+                    metadata["scopes_supported"] shouldBe listOf("openid")
+                    metadata["claims_supported"] shouldBe listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid")
+                }
             }
         }
     }
