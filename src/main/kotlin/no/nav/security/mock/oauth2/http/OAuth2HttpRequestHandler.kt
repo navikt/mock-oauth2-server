@@ -289,7 +289,7 @@ class OAuth2HttpRequestHandler(
             } ?: html("logged out")
         }
 
-    private fun OAuth2HttpRequest.endSessionParameter(name: String): String? = url.queryParameter(name) ?: formParameterAsSent(name)
+    private fun OAuth2HttpRequest.endSessionParameter(name: String): String? = url.queryParameter(name) ?: formParameterAsSent(name).takeIf { method == "POST" }
 
     private fun OAuth2HttpRequest.formParameterAsSent(name: String): String? =
         body
