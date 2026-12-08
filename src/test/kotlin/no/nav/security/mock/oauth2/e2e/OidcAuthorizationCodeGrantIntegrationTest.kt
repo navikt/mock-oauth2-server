@@ -32,6 +32,7 @@ import okhttp3.Response
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class OidcAuthorizationCodeGrantIntegrationTest {
@@ -77,6 +78,28 @@ class OidcAuthorizationCodeGrantIntegrationTest {
                 it?.queryParameterNames shouldContainExactly setOf("code", "state")
                 it?.queryParameter("state") shouldBe "mystate"
             }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "response_type, token, unsupported_response_type",
+        "request, eyJhbGciOiJub25lIn0.e30., request_not_supported",
+        "request_uri, urn:example:request, request_uri_not_supported",
+    )
+    fun `authentication request sent with post should send errors to redirectUri with state`(
+        name: String,
+        value: String,
+        error: String,
+    ) {
+        client.post(server.authorizationEndpointUrl("default"), authenticationRequestForm + (name to value)).asClue { response ->
+            response.code shouldBe 302
+            val location = checkNotNull(response.headers["location"])
+            location shouldStartWith "http://mycallback"
+            val parameters = "http://mycallback/?${location.substringAfter('#').substringAfter('?')}".toHttpUrl()
+            parameters.queryParameter("error") shouldBe error
+            parameters.queryParameter("state") shouldBe "mystate"
+            parameters.queryParameter("code") shouldBe null
         }
     }
 
