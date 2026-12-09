@@ -2,6 +2,14 @@
 
 ## Migrating to 8.0.0
 
+### Introspection and UserInfo reject revoked access tokens
+
+Previously, `/revoke` returned `200` for access tokens without revoking them.
+
+**New behavior (8.0.0):** `/introspect` returns `{"active": false}` for revoked access tokens, and `/userinfo` returns `401 invalid_token`. Resource servers that validate JWTs locally do not see revocations and can still accept the token until it expires.
+
+**Migration:** update tests that expect a revoked access token to remain active at either endpoint.
+
 ### Authorize endpoint errors are sent to the client
 
 Previously, every error from the authorize endpoint returned a JSON `400` from the server.
