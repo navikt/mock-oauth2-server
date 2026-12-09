@@ -16,6 +16,7 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor
 import com.nimbusds.oauth2.sdk.AuthorizationCode
 import com.nimbusds.oauth2.sdk.AuthorizationCodeGrant
 import com.nimbusds.oauth2.sdk.AuthorizationGrant
+import com.nimbusds.oauth2.sdk.AuthorizationRequest
 import com.nimbusds.oauth2.sdk.ErrorObject
 import com.nimbusds.oauth2.sdk.GrantType
 import com.nimbusds.oauth2.sdk.OAuth2Error
@@ -54,36 +55,40 @@ fun AuthenticationRequest.isPrompt(): Boolean =
         it == Prompt.Type.LOGIN || it == Prompt.Type.CONSENT || it == Prompt.Type.SELECT_ACCOUNT
     } ?: false
 
-internal fun AuthenticationRequest.isPromptNone(): Boolean = this.prompt?.contains(Prompt.Type.NONE) ?: false
+internal fun AuthorizationRequest.isPromptNone(): Boolean = (this as? AuthenticationRequest)?.prompt?.contains(Prompt.Type.NONE) ?: false
+
+internal fun AuthorizationRequest.isLoginPrompt(): Boolean = (this as? AuthenticationRequest)?.isPrompt() ?: false
 
 private val SUPPORTED_CODE_CHALLENGE_METHODS: Set<CodeChallengeMethod> = setOf(CodeChallengeMethod.PLAIN, CodeChallengeMethod.S256)
 
-internal fun AuthenticationRequest.requireSupportedCodeChallengeMethod() {
+internal fun AuthorizationRequest.requireSupportedCodeChallengeMethod() {
     val method = this.codeChallengeMethod ?: return
     if (method !in SUPPORTED_CODE_CHALLENGE_METHODS) {
         invalidRequest(ErrorObject.removeIllegalChars("unsupported code_challenge_method: ${method.value}"))
     }
 }
 
-internal fun AuthenticationRequest.requireAbsoluteRedirectUri() {
+internal fun AuthorizationRequest.requireAbsoluteRedirectUri() {
     if (this.redirectionURI?.isAbsolute != true) invalidRequest("redirect_uri must be an absolute URI")
 }
 
-internal fun AuthenticationRequest.requireSupportedResponseType() {
+internal fun AuthorizationRequest.requireSupportedResponseType() {
     val type = this.responseType ?: missingParameter("response_type")
     if (!type.impliesCodeFlow()) unsupportedResponseType("only response_type=code is supported")
 }
 
 internal val SUPPORTED_RESPONSE_MODES: Set<ResponseMode> = setOf(ResponseMode.QUERY, ResponseMode.FRAGMENT, ResponseMode.FORM_POST)
 
-internal fun AuthenticationRequest.requireSupportedResponseMode() {
+internal fun AuthorizationRequest.requireSupportedResponseMode() {
     val mode = this.responseMode ?: return
     if (mode !in SUPPORTED_RESPONSE_MODES) {
         invalidRequest(ErrorObject.removeIllegalChars("unsupported response_mode: ${mode.value}"))
     }
 }
 
-fun AuthenticationRequest.verifyPkce(tokenRequest: TokenRequest) {
+fun AuthenticationRequest.verifyPkce(tokenRequest: TokenRequest) = (this as AuthorizationRequest).verifyPkce(tokenRequest)
+
+internal fun AuthorizationRequest.verifyPkce(tokenRequest: TokenRequest) {
     val verifier: CodeVerifier? = tokenRequest.grant(AuthorizationCodeGrant::class.java).codeVerifier
     val challenge = this.codeChallenge
     if (challenge != null && verifier == null) {

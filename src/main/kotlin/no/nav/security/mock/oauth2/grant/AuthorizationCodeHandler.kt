@@ -3,7 +3,9 @@ package no.nav.security.mock.oauth2.grant
 import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.oauth2.sdk.AuthorizationCode
 import com.nimbusds.oauth2.sdk.AuthorizationCodeGrant
+import com.nimbusds.oauth2.sdk.AuthorizationRequest
 import com.nimbusds.oauth2.sdk.OAuth2Error
+import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.TokenRequest
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest
 import com.nimbusds.openid.connect.sdk.AuthenticationSuccessResponse
@@ -36,7 +38,7 @@ private val log = KotlinLogging.logger {}
 private val jsonMapper: ObjectMapper = jacksonObjectMapper()
 
 internal data class IssuedAuthorizationCode(
-    val authenticationRequest: AuthenticationRequest,
+    val authorizationRequest: AuthorizationRequest,
     val issuerId: String,
     val issuedAt: Instant,
     val login: Login?,
@@ -53,28 +55,28 @@ internal class AuthorizationCodeHandler(
 
     fun authorizationCodeResponse(
         issuerId: String,
-        authenticationRequest: AuthenticationRequest,
+        authorizationRequest: AuthorizationRequest,
         login: Login? = null,
     ): AuthenticationSuccessResponse {
         when {
-            authenticationRequest.responseType.impliesCodeFlow() -> {
+            authorizationRequest.responseType.impliesCodeFlow() -> {
                 val code = AuthorizationCode()
                 log.debug { "issuing authorization code $code" }
                 val issuedAt = tokenProvider.now()
                 login?.also { log.debug { "adding user with username ${it.username} to cache" } }
                 synchronized(codesOldestFirst) {
                     purgeExpiredOncePerInterval(issuedAt)
-                    codesOldestFirst[code] = IssuedAuthorizationCode(authenticationRequest, issuerId, issuedAt, login)
+                    codesOldestFirst[code] = IssuedAuthorizationCode(authorizationRequest, issuerId, issuedAt, login)
                     evictOldestBeyondLimit()
                 }
                 return AuthenticationSuccessResponse(
-                    authenticationRequest.redirectionURI,
+                    authorizationRequest.redirectionURI,
                     code,
                     null,
                     null,
-                    authenticationRequest.state,
+                    authorizationRequest.state,
                     null,
-                    authenticationRequest.responseMode,
+                    authorizationRequest.responseMode,
                 )
             }
 
@@ -100,8 +102,9 @@ internal class AuthorizationCodeHandler(
         if (issued.isExpired(tokenProvider.now())) {
             invalidGrant("authorization code has expired")
         }
-        val authenticationRequest = issued.authenticationRequest
-        val authTime = issued.issuedAt.takeIf { authenticationRequest.maxAge >= 0 }
+        val authorizationRequest = issued.authorizationRequest
+        val oidcRequest = authorizationRequest as? AuthenticationRequest
+        val authTime = issued.issuedAt.takeIf { oidcRequest != null && oidcRequest.maxAge >= 0 }
 
         if (issued.issuerId != issuerId) {
             throw OAuth2Exception(
@@ -110,15 +113,17 @@ internal class AuthorizationCodeHandler(
             )
         }
 
-        verifyClientAndRedirectUri(authenticationRequest, tokenRequest)
-        authenticationRequest.verifyPkce(tokenRequest)
+        verifyClientAndRedirectUri(authorizationRequest, tokenRequest)
+        authorizationRequest.verifyPkce(tokenRequest)
 
-        val scope: String? = tokenRequest.scope?.toString()
-        val nonce: String? = authenticationRequest.nonce?.value
+        val scope = tokenRequest.scope?.toString()
+        val nonce = oidcRequest?.nonce?.value
         val tokenCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: oAuth2TokenCallback
         val loginTokenCallbackOrDefault = issued.login?.let { LoginOAuth2TokenCallback(it, tokenCallback) } ?: tokenCallback
-        val idTokenSubject = loginTokenCallbackOrDefault.subject(tokenRequest) ?: UUID.randomUUID().toString()
-        val idToken: SignedJWT = tokenProvider.idToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, idTokenSubject, authTime)
+        val idTokenSubject =
+            oidcRequest?.let { loginTokenCallbackOrDefault.subject(tokenRequest) ?: UUID.randomUUID().toString() }
+        val idToken =
+            idTokenSubject?.let { tokenProvider.idToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, it, authTime) }
         val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce)
         val refreshToken: RefreshToken =
             refreshTokenManager.refreshToken(
@@ -127,8 +132,9 @@ internal class AuthorizationCodeHandler(
                     tokenRequest.clientIdAsString(),
                     idTokenSubject,
                     authTime,
-                    authenticationRequest.scope,
+                    authorizationRequest.scope ?: Scope(),
                     issuedFromCode = code,
+                    openIdRequested = oidcRequest != null,
                 ),
                 nonce,
             )
@@ -136,7 +142,7 @@ internal class AuthorizationCodeHandler(
 
         return OAuth2TokenResponse(
             tokenType = "Bearer",
-            idToken = idToken.serialize(),
+            idToken = idToken?.serialize(),
             accessToken = accessToken.serialize(),
             refreshToken = refreshToken,
             expiresIn = accessToken.expiresIn(tokenProvider.now()),
@@ -153,14 +159,14 @@ internal class AuthorizationCodeHandler(
     }
 
     private fun verifyClientAndRedirectUri(
-        authenticationRequest: AuthenticationRequest,
+        authorizationRequest: AuthorizationRequest,
         tokenRequest: TokenRequest,
     ) {
         val tokenClientId = tokenRequest.clientAuthentication?.clientID ?: tokenRequest.clientID
-        if (tokenClientId != authenticationRequest.clientID) {
+        if (tokenClientId != authorizationRequest.clientID) {
             invalidGrant("authorization code was issued to a different client")
         }
-        val originalRedirectUri = authenticationRequest.redirectionURI
+        val originalRedirectUri = authorizationRequest.redirectionURI
         if (originalRedirectUri != null) {
             val grant = tokenRequest.authorizationGrant as AuthorizationCodeGrant
             if (grant.redirectionURI?.toString() != originalRedirectUri.toString()) {

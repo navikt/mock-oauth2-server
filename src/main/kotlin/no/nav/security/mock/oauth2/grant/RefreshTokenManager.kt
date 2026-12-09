@@ -26,6 +26,7 @@ internal data class RefreshTokenState(
     val lastUsedAt: Instant? = null,
     val issuedFromCode: AuthorizationCode? = null,
     val accessTokenExpiryByFingerprint: Map<String, Instant> = emptyMap(),
+    val openIdRequested: Boolean = true,
 )
 
 internal class RefreshTokenManager(
