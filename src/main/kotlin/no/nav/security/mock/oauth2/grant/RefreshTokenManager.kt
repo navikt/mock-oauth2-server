@@ -60,10 +60,11 @@ internal class RefreshTokenManager(
         refreshToken: RefreshToken,
         accessToken: SignedJWT,
     ) {
-        val expiresAt = accessToken.jwtClaimsSet.expirationTime?.toInstant() ?: return
+        val expiresAt = accessToken.jwtClaimsSet.expirationTime?.toInstant()
         val fingerprint = RevokedAccessTokens.fingerprint(accessToken.serialize())
         synchronized(leastRecentlyUsedFirst) {
-            leastRecentlyUsedFirst[refreshToken]?.let { state ->
+            val state = leastRecentlyUsedFirst[refreshToken] ?: throw revoked()
+            if (expiresAt != null) {
                 val accepted = state.accessTokenExpiryByFingerprint.filterValues { RevokedAccessTokens.isAcceptedAt(it, now()) }
                 leastRecentlyUsedFirst[refreshToken] = state.copy(accessTokenExpiryByFingerprint = accepted + (fingerprint to expiresAt))
             }
@@ -146,6 +147,8 @@ internal class RefreshTokenManager(
     }
 
     private fun expired() = OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("refresh_token has expired"), "refresh_token has expired")
+
+    private fun revoked() = OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("refresh_token was revoked"), "refresh_token was revoked")
 
     private fun plainJWT(
         jti: String,

@@ -12,6 +12,7 @@ import io.kotest.matchers.shouldNotBe
 import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
+import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
@@ -166,6 +167,17 @@ internal class RefreshTokenManagerTest {
 
         now = now.plusSeconds(1)
         shouldThrow<OAuth2Exception> { mgr.state(token) }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
+    }
+
+    @Test
+    fun `recording an access token for a refresh token revoked meanwhile should fail`() {
+        val mgr = RefreshTokenManager()
+        val token = mgr.refreshToken(state())
+        mgr.revoke(token, "client")
+
+        shouldThrow<OAuth2Exception> {
+            mgr.recordAccessToken(token, OAuth2TokenProvider().jwt(mapOf("sub" to "user")))
+        }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
     }
 
     @Test
