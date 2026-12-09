@@ -96,7 +96,7 @@ internal class AuthorizationCodeHandler(
 
         val issued =
             takeCodeSoItCanOnlyBeUsedOnce(code)
-                ?: revokeRefreshTokensAndRejectUnknownOrReused(code, issuerId)
+                ?: revokeIssuedTokensAndRejectUnknownOrReused(code, issuerId)
         if (issued.isExpired(tokenProvider.now())) {
             invalidGrant("authorization code has expired")
         }
@@ -132,6 +132,7 @@ internal class AuthorizationCodeHandler(
                 ),
                 nonce,
             )
+        refreshTokenManager.recordAccessToken(refreshToken, accessToken.jwtClaimsSet)
 
         return OAuth2TokenResponse(
             tokenType = "Bearer",
@@ -143,7 +144,7 @@ internal class AuthorizationCodeHandler(
         )
     }
 
-    private fun revokeRefreshTokensAndRejectUnknownOrReused(
+    private fun revokeIssuedTokensAndRejectUnknownOrReused(
         code: AuthorizationCode,
         issuerId: String,
     ): Nothing {

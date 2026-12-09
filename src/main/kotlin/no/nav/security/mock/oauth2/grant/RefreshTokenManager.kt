@@ -8,6 +8,7 @@ import com.nimbusds.oauth2.sdk.Scope
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -23,6 +24,7 @@ internal data class RefreshTokenState(
     val grantedScope: Scope? = null,
     val lastUsedAt: Instant? = null,
     val issuedFromCode: AuthorizationCode? = null,
+    val accessTokenExpiryByJwtId: Map<String, Instant> = emptyMap(),
 )
 
 internal class RefreshTokenManager(
@@ -30,6 +32,7 @@ internal class RefreshTokenManager(
     private val expiryAfterLastUse: Duration? = Duration.ofSeconds(OAuth2Config.DEFAULT_REFRESH_TOKEN_EXPIRY),
     private val limit: Int? = OAuth2Config.DEFAULT_REFRESH_TOKEN_LIMIT,
     private val now: () -> Instant = Instant::now,
+    private val revokedAccessTokens: RevokedAccessTokens = RevokedAccessTokens(now),
 ) {
     private var lastPurge: Instant = Instant.MIN
 
@@ -52,24 +55,44 @@ internal class RefreshTokenManager(
         }
     }
 
+    fun recordAccessToken(
+        refreshToken: RefreshToken,
+        accessToken: JWTClaimsSet,
+    ) {
+        val jwtId = accessToken.jwtid ?: return
+        val expiresAt = accessToken.expirationTime?.toInstant() ?: return
+        synchronized(leastRecentlyUsedFirst) {
+            leastRecentlyUsedFirst[refreshToken]?.let { state ->
+                val unexpired = state.accessTokenExpiryByJwtId.filterValues { it.isAfter(now()) }
+                leastRecentlyUsedFirst[refreshToken] = state.copy(accessTokenExpiryByJwtId = unexpired + (jwtId to expiresAt))
+            }
+        }
+    }
+
     fun revoke(
         refreshToken: RefreshToken,
         clientId: String,
     ) {
-        synchronized(leastRecentlyUsedFirst) {
-            leastRecentlyUsedFirst.computeIfPresent(refreshToken) { _, state ->
-                state.takeUnless { it.clientId == clientId }
-            }
-        }
+        val revoked =
+            synchronized(leastRecentlyUsedFirst) {
+                leastRecentlyUsedFirst[refreshToken]
+                    ?.takeIf { it.clientId == clientId }
+                    ?.also { leastRecentlyUsedFirst.remove(refreshToken) }
+            } ?: return
+        revokedAccessTokens.revokeAll(revoked.accessTokenExpiryByJwtId)
     }
 
     fun revokeIssuedFrom(
         code: AuthorizationCode,
         issuerId: String,
     ) {
-        synchronized(leastRecentlyUsedFirst) {
-            leastRecentlyUsedFirst.values.removeIf { it.issuedFromCode == code && it.tokenCallback.issuerId() == issuerId }
-        }
+        val revoked =
+            synchronized(leastRecentlyUsedFirst) {
+                val issuedFromCode = leastRecentlyUsedFirst.values.filter { it.issuedFromCode == code && it.tokenCallback.issuerId() == issuerId }
+                leastRecentlyUsedFirst.values.removeAll(issuedFromCode.toSet())
+                issuedFromCode
+            }
+        revoked.forEach { revokedAccessTokens.revokeAll(it.accessTokenExpiryByJwtId) }
     }
 
     fun rotate(refreshToken: RefreshToken): RefreshToken =

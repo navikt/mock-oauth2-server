@@ -115,6 +115,7 @@ class OAuth2HttpRequestHandler(
             expiryAfterLastUse = config.refreshTokenExpiry.takeIf { it != 0L }?.let(Duration::ofSeconds),
             limit = config.refreshTokenLimit.takeIf { it != 0 },
             now = config.tokenProvider::now,
+            revokedAccessTokens = revokedAccessTokens,
         )
 
     private val grantHandlers: Map<GrantType, GrantHandler> =
@@ -341,8 +342,8 @@ class OAuth2HttpRequestHandler(
     ) {
         val claims = runCatching { config.tokenProvider.verify(url.toIssuerUrl(), token) }.getOrNull() ?: return
         val jwtId = claims.jwtid ?: return
-        val owner = (claims.getClaim("azp") ?: claims.getClaim("client_id"))?.toString()
-        if (owner == null || owner == clientId) {
+        val owner = (claims.getClaim("azp") ?: claims.getClaim("client_id")) as? String
+        if (owner == clientId) {
             revokedAccessTokens.revoke(jwtId, claims.expirationTime.toInstant())
         }
     }

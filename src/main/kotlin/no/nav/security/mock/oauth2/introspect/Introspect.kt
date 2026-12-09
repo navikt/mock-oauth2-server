@@ -23,7 +23,7 @@ private val log = KotlinLogging.logger { }
 
 internal fun Route.Builder.introspect(
     tokenProvider: OAuth2TokenProvider,
-    revokedAccessTokens: RevokedAccessTokens = RevokedAccessTokens(tokenProvider::now),
+    revokedAccessTokens: RevokedAccessTokens,
 ) = post(INTROSPECT) { request ->
     log.debug { "received request to introspect endpoint, returning active and claims from token" }
 

@@ -111,6 +111,46 @@ class RevocationIntegrationTest {
     }
 
     @Test
+    fun `access token without an owner claim should stay active`() {
+        withMockOAuth2Server {
+            val accessToken =
+                checkNotNull(
+                    client
+                        .tokenRequest(
+                            tokenEndpointUrl(issuerId),
+                            basicAuthHeaders("id", "secret"),
+                            mapOf("grant_type" to GrantType.CLIENT_CREDENTIALS.value),
+                        ).toTokenResponse()
+                        .accessToken,
+                )
+            accessToken.jwtClaimsSet.getClaim("azp") shouldBe null
+            accessToken.jwtClaimsSet.getClaim("client_id") shouldBe null
+
+            val serializedToken = accessToken.serialize()
+            revokeAccessToken(serializedToken, clientId = "id").use {
+                it.code shouldBe 200
+                it.body.string() shouldBe ""
+                it.header("WWW-Authenticate") shouldBe null
+            }
+            introspect(serializedToken)["active"] shouldBe true
+        }
+    }
+
+    @Test
+    fun `revoking a refresh token should revoke the access tokens issued with it`() {
+        withMockOAuth2Server {
+            val tokens = login()
+            val refreshToken = checkNotNull(tokens.refreshToken)
+            val refreshedAccessToken = checkNotNull(refresh(refreshToken).accessToken).serialize()
+            revoke(refreshToken, tokenTypeHint = "refresh_token").use {
+                it.code shouldBe 200
+            }
+            introspect(checkNotNull(tokens.accessToken).serialize())["active"] shouldBe false
+            introspect(refreshedAccessToken)["active"] shouldBe false
+        }
+    }
+
+    @Test
     fun `revocation request with wrong token_type_hint should still remove refresh token`() {
         withMockOAuth2Server {
             val refreshToken = checkNotNull(login().refreshToken)

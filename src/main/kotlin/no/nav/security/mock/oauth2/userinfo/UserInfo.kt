@@ -20,7 +20,7 @@ private val log = KotlinLogging.logger { }
 
 internal fun Route.Builder.userInfo(
     tokenProvider: OAuth2TokenProvider,
-    revokedAccessTokens: RevokedAccessTokens = RevokedAccessTokens(tokenProvider::now),
+    revokedAccessTokens: RevokedAccessTokens,
 ): Route.Builder {
     val userInfoResponse: RequestHandler = {
         log.debug { "received request to userinfo endpoint, returning claims from token" }

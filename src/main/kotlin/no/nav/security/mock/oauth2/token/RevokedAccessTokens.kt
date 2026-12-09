@@ -5,17 +5,32 @@ import java.time.Instant
 internal class RevokedAccessTokens(
     private val now: () -> Instant,
 ) {
-    private val expiryByJwtId: MutableMap<String, Instant> = mutableMapOf()
+    private val expiryByJwtIdOldestFirst: LinkedHashMap<String, Instant> = LinkedHashMap()
 
     fun revoke(
         jwtId: String,
         expiresAt: Instant,
     ) {
-        synchronized(expiryByJwtId) {
-            expiryByJwtId.values.removeIf { !it.isAfter(now()) }
-            expiryByJwtId[jwtId] = expiresAt
+        synchronized(expiryByJwtIdOldestFirst) {
+            expiryByJwtIdOldestFirst.values.removeIf { !it.isAfter(now()) }
+            expiryByJwtIdOldestFirst[jwtId] = expiresAt
+            evictOldestBeyondLimit()
         }
     }
 
-    fun isRevoked(jwtId: String?): Boolean = jwtId != null && synchronized(expiryByJwtId) { jwtId in expiryByJwtId }
+    fun revokeAll(expiryByJwtId: Map<String, Instant>) = expiryByJwtId.forEach { (jwtId, expiresAt) -> revoke(jwtId, expiresAt) }
+
+    fun isRevoked(jwtId: String?): Boolean = jwtId != null && synchronized(expiryByJwtIdOldestFirst) { jwtId in expiryByJwtIdOldestFirst }
+
+    private fun evictOldestBeyondLimit() {
+        val jwtIds = expiryByJwtIdOldestFirst.keys.iterator()
+        while (expiryByJwtIdOldestFirst.size > LIMIT && jwtIds.hasNext()) {
+            jwtIds.next()
+            jwtIds.remove()
+        }
+    }
+
+    private companion object {
+        const val LIMIT = 10_000
+    }
 }
