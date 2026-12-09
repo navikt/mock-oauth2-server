@@ -40,7 +40,11 @@ internal class RefreshTokenGrantHandler(
                 ?: throw OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("unknown refresh_token"), "unknown refresh_token")
         storedState.requireIssuedTo(issuerId, tokenRequest.clientIdAsString())
         val storedCallback = storedState.tokenCallback
-        val scope: String? = tokenRequest.scope.withinGrantedScope(storedState.grantedScope)?.takeUnless { it.isEmpty() }?.toString()
+        val scope: String? =
+            tokenRequest.scope
+                .withinGrantedScope(storedState.grantedScope)
+                ?.takeUnless { it.isEmpty() }
+                ?.toString()
         if (rotateRefreshToken) {
             refreshToken = refreshTokenManager.rotate(refreshToken)
         }
