@@ -56,6 +56,27 @@ class WwwAuthenticateIntegrationTest {
     }
 
     @Test
+    fun `token and revocation requests with malformed Basic credentials should return invalid_client with a Basic challenge`() {
+        withMockOAuth2Server {
+            listOf(
+                tokenEndpointUrl("default") to mapOf("grant_type" to "client_credentials", "scope" to "x"),
+                revocationEndpointUrl("default") to mapOf("token" to "token"),
+            ).forEach { (url, parameters) ->
+                client
+                    .tokenRequest(
+                        url = url,
+                        headers = Headers.headersOf("Authorization", "Basic bm9jb2xvbg=="),
+                        parameters = parameters,
+                    ).asClue {
+                        it.code shouldBe 401
+                        it.header("WWW-Authenticate") shouldBe "Basic realm=\"${issuerUrl("default")}\""
+                        it.parse<Map<String, Any>>()["error"] shouldBe "invalid_client"
+                    }
+            }
+        }
+    }
+
+    @Test
     fun `introspection without authorization header should not return a challenge`() {
         withMockOAuth2Server {
             client

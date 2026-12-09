@@ -13,6 +13,7 @@ import com.nimbusds.oauth2.sdk.OAuth2Error
 import com.nimbusds.oauth2.sdk.ParseException
 import com.nimbusds.oauth2.sdk.ResponseMode
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication
+import com.nimbusds.oauth2.sdk.auth.ClientSecretBasic
 import com.nimbusds.oauth2.sdk.token.BearerTokenError
 import com.nimbusds.openid.connect.sdk.AuthenticationErrorResponse
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest
@@ -65,7 +66,6 @@ import no.nav.security.mock.oauth2.userinfo.userInfo
 import okhttp3.Headers
 import java.net.URI
 import java.net.URLEncoder
-import java.nio.charset.Charset
 import java.nio.file.Paths
 import java.time.Duration
 import java.util.concurrent.BlockingQueue
@@ -132,7 +132,7 @@ class OAuth2HttpRequestHandler(
         )
 
     private val exceptionHandler: ExceptionHandler = { request, error ->
-        val msg = URLEncoder.encode(error.message.orEmpty(), Charset.forName("UTF-8"))
+        val msg = ErrorObject.removeIllegalChars(error.message.orEmpty())
         val errorObject: ErrorObject =
             when (error) {
                 is OAuth2Exception -> error.errorObject
@@ -318,14 +318,25 @@ class OAuth2HttpRequestHandler(
             OAuth2HttpResponse(status = 200)
         }
 
-    private fun OAuth2HttpRequest.identifiedClientIdOrFail(): String =
-        requestingClientId(ClientAuthentication.parse(asNimbusHTTPRequest()), formParameters.get("client_id"))
+    private fun OAuth2HttpRequest.identifiedClientIdOrFail(): String {
+        requireWellFormedBasicAuthentication()
+        return requestingClientId(ClientAuthentication.parse(asNimbusHTTPRequest()), formParameters.get("client_id"))
             ?: invalidClient("client authentication or client_id is required")
+    }
+
+    private fun OAuth2HttpRequest.requireWellFormedBasicAuthentication() {
+        val authorization = headers["Authorization"]?.trim() ?: return
+        if (!authorization.substringBefore(" ").equals("Basic", ignoreCase = true)) return
+        if (runCatching { ClientSecretBasic.parse(authorization) }.isFailure) {
+            invalidClient("malformed Basic client authentication")
+        }
+    }
 
     private fun Route.Builder.token() =
         apply {
             post(TOKEN) {
                 log.debug { "handle token request $it" }
+                it.requireWellFormedBasicAuthentication()
                 val grantType = it.grantType()
                 val issuerId = it.url.issuerId()
                 val tokenCallback: OAuth2TokenCallback =
