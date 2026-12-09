@@ -52,6 +52,8 @@ internal class AuthorizationCodeHandler(
     private val codeLimit: Int? = OAuth2Config.DEFAULT_AUTHORIZATION_CODE_LIMIT,
 ) : GrantHandler {
     private var lastPurge: Instant = Instant.MIN
+    private val codesBeingExchanged: MutableSet<AuthorizationCode> = HashSet()
+    private val codesReusedDuringExchange: MutableSet<AuthorizationCode> = HashSet()
 
     fun authorizationCodeResponse(
         issuerId: String,
@@ -99,61 +101,73 @@ internal class AuthorizationCodeHandler(
         val issued =
             takeCodeSoItCanOnlyBeUsedOnce(code)
                 ?: revokeIssuedTokensAndRejectUnknownOrReused(code, issuerId)
-        if (issued.isExpired(tokenProvider.now())) {
-            invalidGrant("authorization code has expired")
-        }
-        val authorizationRequest = issued.authorizationRequest
-        val oidcRequest = authorizationRequest as? AuthenticationRequest
-        val authTime = issued.issuedAt.takeIf { oidcRequest != null && oidcRequest.maxAge >= 0 }
+        try {
+            if (issued.isExpired(tokenProvider.now())) {
+                invalidGrant("authorization code has expired")
+            }
+            val authorizationRequest = issued.authorizationRequest
+            val oidcRequest = authorizationRequest as? AuthenticationRequest
+            val authTime = issued.issuedAt.takeIf { oidcRequest != null && oidcRequest.maxAge >= 0 }
 
-        if (issued.issuerId != issuerId) {
-            throw OAuth2Exception(
-                OAuth2Error.INVALID_GRANT.setDescription("authorization code was issued by a different issuer"),
-                "authorization code issuer mismatch",
+            if (issued.issuerId != issuerId) {
+                throw OAuth2Exception(
+                    OAuth2Error.INVALID_GRANT.setDescription("authorization code was issued by a different issuer"),
+                    "authorization code issuer mismatch",
+                )
+            }
+
+            verifyClientAndRedirectUri(authorizationRequest, tokenRequest)
+            authorizationRequest.verifyPkce(tokenRequest)
+
+            val scope = tokenRequest.scope?.toString()
+            val nonce = oidcRequest?.nonce?.value
+            val tokenCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: oAuth2TokenCallback
+            val loginTokenCallbackOrDefault = issued.login?.let { LoginOAuth2TokenCallback(it, tokenCallback) } ?: tokenCallback
+            val idTokenSubject =
+                oidcRequest?.let { loginTokenCallbackOrDefault.subject(tokenRequest) ?: UUID.randomUUID().toString() }
+            val idToken =
+                idTokenSubject?.let { tokenProvider.idToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, it, authTime) }
+            val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce)
+            val refreshToken: RefreshToken =
+                refreshTokenManager.refreshToken(
+                    RefreshTokenState(
+                        loginTokenCallbackOrDefault,
+                        tokenRequest.clientIdAsString(),
+                        idTokenSubject,
+                        authTime,
+                        authorizationRequest.scope ?: Scope(),
+                        issuedFromCode = code,
+                        openIdRequested = oidcRequest != null,
+                    ),
+                    nonce,
+                )
+            refreshTokenManager.recordAccessToken(refreshToken, accessToken)
+
+            if (finishExchange(code)) {
+                refreshTokenManager.revoke(refreshToken, tokenRequest.clientIdAsString())
+                invalidGrant("authorization code was reused during the exchange")
+            }
+
+            return OAuth2TokenResponse(
+                tokenType = "Bearer",
+                idToken = idToken?.serialize(),
+                accessToken = accessToken.serialize(),
+                refreshToken = refreshToken,
+                expiresIn = accessToken.expiresIn(tokenProvider.now()),
+                scope = scope,
             )
+        } finally {
+            finishExchange(code)
         }
-
-        verifyClientAndRedirectUri(authorizationRequest, tokenRequest)
-        authorizationRequest.verifyPkce(tokenRequest)
-
-        val scope = tokenRequest.scope?.toString()
-        val nonce = oidcRequest?.nonce?.value
-        val tokenCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: oAuth2TokenCallback
-        val loginTokenCallbackOrDefault = issued.login?.let { LoginOAuth2TokenCallback(it, tokenCallback) } ?: tokenCallback
-        val idTokenSubject =
-            oidcRequest?.let { loginTokenCallbackOrDefault.subject(tokenRequest) ?: UUID.randomUUID().toString() }
-        val idToken =
-            idTokenSubject?.let { tokenProvider.idToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, it, authTime) }
-        val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce)
-        val refreshToken: RefreshToken =
-            refreshTokenManager.refreshToken(
-                RefreshTokenState(
-                    loginTokenCallbackOrDefault,
-                    tokenRequest.clientIdAsString(),
-                    idTokenSubject,
-                    authTime,
-                    authorizationRequest.scope ?: Scope(),
-                    issuedFromCode = code,
-                    openIdRequested = oidcRequest != null,
-                ),
-                nonce,
-            )
-        refreshTokenManager.recordAccessToken(refreshToken, accessToken)
-
-        return OAuth2TokenResponse(
-            tokenType = "Bearer",
-            idToken = idToken?.serialize(),
-            accessToken = accessToken.serialize(),
-            refreshToken = refreshToken,
-            expiresIn = accessToken.expiresIn(tokenProvider.now()),
-            scope = scope,
-        )
     }
 
     private fun revokeIssuedTokensAndRejectUnknownOrReused(
         code: AuthorizationCode,
         issuerId: String,
     ): Nothing {
+        synchronized(codesOldestFirst) {
+            if (code in codesBeingExchanged) codesReusedDuringExchange += code
+        }
         refreshTokenManager.revokeIssuedFrom(code, issuerId)
         invalidGrant("unknown or already-used authorization code")
     }
@@ -180,7 +194,13 @@ internal class AuthorizationCodeHandler(
     private fun IssuedAuthorizationCode.isExpired(at: Instant): Boolean = Duration.between(issuedAt, at) >= RFC_6749_RECOMMENDED_MAX_CODE_LIFETIME
 
     private fun takeCodeSoItCanOnlyBeUsedOnce(code: AuthorizationCode): IssuedAuthorizationCode? =
-        synchronized(codesOldestFirst) { codesOldestFirst.remove(code) }
+        synchronized(codesOldestFirst) { codesOldestFirst.remove(code)?.also { codesBeingExchanged += code } }
+
+    private fun finishExchange(code: AuthorizationCode): Boolean =
+        synchronized(codesOldestFirst) {
+            codesBeingExchanged -= code
+            codesReusedDuringExchange.remove(code)
+        }
 
     private fun purgeExpiredOncePerInterval(at: Instant) {
         if (Duration.between(lastPurge, at) < PURGE_INTERVAL) {
