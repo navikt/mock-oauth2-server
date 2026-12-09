@@ -132,7 +132,7 @@ internal class AuthorizationCodeHandler(
                 ),
                 nonce,
             )
-        refreshTokenManager.recordAccessToken(refreshToken, accessToken.jwtClaimsSet)
+        refreshTokenManager.recordAccessToken(refreshToken, accessToken)
 
         return OAuth2TokenResponse(
             tokenType = "Bearer",

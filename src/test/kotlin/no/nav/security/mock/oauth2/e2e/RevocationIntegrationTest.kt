@@ -100,6 +100,17 @@ class RevocationIntegrationTest {
     }
 
     @Test
+    fun `revoked access token without jti should be inactive at introspection`() {
+        withMockOAuth2Server {
+            val accessToken = config.tokenProvider.jwt(mapOf("iss" to issuerUrl(issuerId).toString(), "azp" to "id"), issuerId = issuerId).serialize()
+            revokeAccessToken(accessToken, clientId = "id").use {
+                it.code shouldBe 200
+            }
+            introspect(accessToken)["active"] shouldBe false
+        }
+    }
+
+    @Test
     fun `access token revoked by another client should stay active`() {
         withMockOAuth2Server {
             val accessToken = checkNotNull(login().accessToken).serialize()

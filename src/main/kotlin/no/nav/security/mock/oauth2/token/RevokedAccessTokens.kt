@@ -1,36 +1,46 @@
 package no.nav.security.mock.oauth2.token
 
+import com.nimbusds.jose.util.Base64URL
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier.DEFAULT_MAX_CLOCK_SKEW_SECONDS
+import java.security.MessageDigest
 import java.time.Instant
 
 internal class RevokedAccessTokens(
     private val now: () -> Instant,
 ) {
-    private val expiryByJwtIdOldestFirst: LinkedHashMap<String, Instant> = LinkedHashMap()
+    private val expiryByFingerprintOldestFirst: LinkedHashMap<String, Instant> = LinkedHashMap()
 
     fun revoke(
-        jwtId: String,
+        accessToken: String,
         expiresAt: Instant,
-    ) {
-        synchronized(expiryByJwtIdOldestFirst) {
-            expiryByJwtIdOldestFirst.values.removeIf { !it.isAfter(now()) }
-            expiryByJwtIdOldestFirst[jwtId] = expiresAt
+    ) = revokeAll(mapOf(fingerprint(accessToken) to expiresAt))
+
+    fun revokeAll(expiryByFingerprint: Map<String, Instant>) {
+        synchronized(expiryByFingerprintOldestFirst) {
+            expiryByFingerprintOldestFirst.values.removeIf { !isAcceptedAt(it, now()) }
+            expiryByFingerprintOldestFirst.putAll(expiryByFingerprint)
             evictOldestBeyondLimit()
         }
     }
 
-    fun revokeAll(expiryByJwtId: Map<String, Instant>) = expiryByJwtId.forEach { (jwtId, expiresAt) -> revoke(jwtId, expiresAt) }
-
-    fun isRevoked(jwtId: String?): Boolean = jwtId != null && synchronized(expiryByJwtIdOldestFirst) { jwtId in expiryByJwtIdOldestFirst }
+    fun isRevoked(accessToken: String): Boolean = synchronized(expiryByFingerprintOldestFirst) { fingerprint(accessToken) in expiryByFingerprintOldestFirst }
 
     private fun evictOldestBeyondLimit() {
-        val jwtIds = expiryByJwtIdOldestFirst.keys.iterator()
-        while (expiryByJwtIdOldestFirst.size > LIMIT && jwtIds.hasNext()) {
-            jwtIds.next()
-            jwtIds.remove()
+        val fingerprints = expiryByFingerprintOldestFirst.keys.iterator()
+        while (expiryByFingerprintOldestFirst.size > LIMIT && fingerprints.hasNext()) {
+            fingerprints.next()
+            fingerprints.remove()
         }
     }
 
-    private companion object {
-        const val LIMIT = 10_000
+    companion object {
+        private const val LIMIT = 10_000
+
+        fun fingerprint(accessToken: String): String = Base64URL.encode(MessageDigest.getInstance("SHA-256").digest(accessToken.toByteArray())).toString()
+
+        fun isAcceptedAt(
+            expiresAt: Instant,
+            at: Instant,
+        ): Boolean = expiresAt.plusSeconds(DEFAULT_MAX_CLOCK_SKEW_SECONDS.toLong()).isAfter(at)
     }
 }

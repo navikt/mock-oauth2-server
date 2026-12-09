@@ -32,7 +32,7 @@ internal fun Route.Builder.introspect(
         throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(msg), msg)
     }
 
-    request.verifyToken(tokenProvider)?.takeUnless { revokedAccessTokens.isRevoked(it.jwtid) }?.let {
+    request.verifyUnrevokedToken(tokenProvider, revokedAccessTokens)?.let {
         json(
             IntrospectResponse(
                 active = true,
@@ -52,9 +52,12 @@ internal fun Route.Builder.introspect(
     } ?: json(IntrospectResponse(false))
 }
 
-private fun OAuth2HttpRequest.verifyToken(tokenProvider: OAuth2TokenProvider): JWTClaimsSet? {
+private fun OAuth2HttpRequest.verifyUnrevokedToken(
+    tokenProvider: OAuth2TokenProvider,
+    revokedAccessTokens: RevokedAccessTokens,
+): JWTClaimsSet? {
     return try {
-        this.formParameters.get("token")?.let {
+        this.formParameters.get("token")?.takeUnless(revokedAccessTokens::isRevoked)?.let {
             tokenProvider.verify(url.toIssuerUrl(), it)
         }
     } catch (e: Exception) {

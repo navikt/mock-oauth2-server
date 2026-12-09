@@ -25,7 +25,7 @@ internal fun Route.Builder.userInfo(
     val userInfoResponse: RequestHandler = {
         log.debug { "received request to userinfo endpoint, returning claims from token" }
         val claims = it.verifyBearerToken(tokenProvider)
-        if (revokedAccessTokens.isRevoked(claims.jwtid)) throw invalidToken("access token has been revoked")
+        if (revokedAccessTokens.isRevoked(it.headers.bearerToken())) throw invalidToken("access token has been revoked")
         json(claims.toJSONObject())
     }
     return get(USER_INFO, requestHandler = userInfoResponse)
