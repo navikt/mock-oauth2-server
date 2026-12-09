@@ -45,7 +45,12 @@ internal class RefreshTokenGrantHandler(
             refreshToken = refreshTokenManager.rotate(refreshToken)
         }
         val resolvedCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: storedCallback
-        val idToken: SignedJWT = tokenProvider.idToken(tokenRequest, issuerUrl, resolvedCallback, null, storedState.idTokenSubject, storedState.authTime)
+        val idToken =
+            if (storedState.openIdRequested) {
+                tokenProvider.idToken(tokenRequest, issuerUrl, resolvedCallback, null, storedState.idTokenSubject, storedState.authTime)
+            } else {
+                null
+            }
         val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, resolvedCallback)
         if (!rotateRefreshToken) {
             refreshTokenManager.markUsed(refreshToken)
@@ -53,7 +58,7 @@ internal class RefreshTokenGrantHandler(
 
         return OAuth2TokenResponse(
             tokenType = "Bearer",
-            idToken = idToken.serialize(),
+            idToken = idToken?.serialize(),
             accessToken = accessToken.serialize(),
             refreshToken = refreshToken,
             expiresIn = accessToken.expiresIn(tokenProvider.now()),

@@ -23,6 +23,7 @@ internal data class RefreshTokenState(
     val grantedScope: Scope? = null,
     val lastUsedAt: Instant? = null,
     val issuedFromCode: AuthorizationCode? = null,
+    val openIdRequested: Boolean = true,
 )
 
 internal class RefreshTokenManager(

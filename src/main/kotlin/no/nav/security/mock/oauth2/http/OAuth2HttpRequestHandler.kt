@@ -1,5 +1,6 @@
 package no.nav.security.mock.oauth2.http
 
+import com.nimbusds.oauth2.sdk.AuthorizationRequest
 import com.nimbusds.oauth2.sdk.ErrorObject
 import com.nimbusds.oauth2.sdk.GeneralException
 import com.nimbusds.oauth2.sdk.GrantType
@@ -12,12 +13,13 @@ import com.nimbusds.oauth2.sdk.GrantType.TOKEN_EXCHANGE
 import com.nimbusds.oauth2.sdk.OAuth2Error
 import com.nimbusds.oauth2.sdk.ParseException
 import com.nimbusds.oauth2.sdk.ResponseMode
+import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.ClientSecretBasic
 import com.nimbusds.oauth2.sdk.token.BearerTokenError
 import com.nimbusds.openid.connect.sdk.AuthenticationErrorResponse
-import com.nimbusds.openid.connect.sdk.AuthenticationRequest
 import com.nimbusds.openid.connect.sdk.OIDCError
+import com.nimbusds.openid.connect.sdk.OIDCScopeValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.netty.handler.codec.http.HttpHeaderNames
 import no.nav.security.mock.oauth2.OAuth2Config
@@ -32,7 +34,7 @@ import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.REVOKE
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.TOKEN
 import no.nav.security.mock.oauth2.extensions.SUPPORTED_RESPONSE_MODES
 import no.nav.security.mock.oauth2.extensions.isAuthorizationEndpointUrl
-import no.nav.security.mock.oauth2.extensions.isPrompt
+import no.nav.security.mock.oauth2.extensions.isLoginPrompt
 import no.nav.security.mock.oauth2.extensions.isPromptNone
 import no.nav.security.mock.oauth2.extensions.issuerId
 import no.nav.security.mock.oauth2.extensions.requestingClientId
@@ -54,6 +56,7 @@ import no.nav.security.mock.oauth2.grant.TokenExchangeGrantHandler
 import no.nav.security.mock.oauth2.introspect.introspect
 import no.nav.security.mock.oauth2.invalidClient
 import no.nav.security.mock.oauth2.invalidRequest
+import no.nav.security.mock.oauth2.invalidScope
 import no.nav.security.mock.oauth2.login.Login
 import no.nav.security.mock.oauth2.login.LoginRequestHandler
 import no.nav.security.mock.oauth2.missingParameter
@@ -77,7 +80,7 @@ private val grantsThatTakeEnqueuedCallbackAfterValidation = setOf(AUTHORIZATION_
 
 private fun URI.isHttp() = scheme?.lowercase() in setOf("http", "https")
 
-private fun AuthenticationRequest.requireHttpFormPostCallback() {
+private fun AuthorizationRequest.requireHttpFormPostCallback() {
     if (responseMode == ResponseMode.FORM_POST && !redirectionURI.isHttp()) {
         invalidRequest("form_post redirect_uri must be an HTTP(S) URL")
     }
@@ -89,18 +92,28 @@ private fun OAuth2HttpRequest.requireNoRequestObject() {
     if (!requestUrl.queryParameter("request_uri").isNullOrBlank()) requestUriNotSupported()
 }
 
-private fun OAuth2HttpRequest.asValidAuthenticationRequest(): AuthenticationRequest {
+private fun OAuth2HttpRequest.asAuthorizationRequest(): AuthorizationRequest =
+    authorizationRequestUrl().let { requestUrl ->
+        if (Scope.parse(requestUrl.queryParameter("scope"))?.contains(OIDCScopeValue.OPENID) == true) {
+            asAuthenticationRequest()
+        } else {
+            AuthorizationRequest.parse(requestUrl.toUri())
+        }
+    }
+
+private fun OAuth2HttpRequest.asValidAuthorizationRequest(): AuthorizationRequest {
     requireNoRequestObject()
-    return asAuthenticationRequest().apply {
+    return asAuthorizationRequest().apply {
         requireAbsoluteRedirectUri()
         requireSupportedResponseMode()
         requireHttpFormPostCallback()
         requireSupportedResponseType()
         requireSupportedCodeChallengeMethod()
+        if (scope.isNullOrEmpty()) invalidScope("scope is required")
     }
 }
 
-private fun AuthenticationRequest.loginRequired() = AuthenticationErrorResponse(redirectionURI, OIDCError.LOGIN_REQUIRED, state, impliedResponseMode())
+private fun AuthorizationRequest.loginRequired() = AuthenticationErrorResponse(redirectionURI, OIDCError.LOGIN_REQUIRED, state, impliedResponseMode())
 
 class OAuth2HttpRequestHandler(
     private val config: OAuth2Config,
@@ -174,7 +187,7 @@ class OAuth2HttpRequestHandler(
 
     private fun OAuth2HttpRequest.authorizationErrorResponse(errorObject: ErrorObject): OAuth2HttpResponse? {
         if (!url.isAuthorizationEndpointUrl() || errorObject.code !in authorizationErrorCodes) return null
-        val parseResult = runCatching { asAuthenticationRequest() }
+        val parseResult = runCatching { asAuthorizationRequest() }
         val authRequest = parseResult.getOrNull()
         val parseException = parseResult.exceptionOrNull() as? ParseException
         (authRequest?.clientID ?: parseException?.clientID) ?: return null
@@ -260,7 +273,7 @@ class OAuth2HttpRequestHandler(
                 if (it.isFormPostedAuthorizationRequest()) {
                     authorize(it, authorizationCodeHandler)
                 } else {
-                    val authRequest = it.asValidAuthenticationRequest()
+                    val authRequest = it.asValidAuthorizationRequest()
                     val login: Login = loginRequestHandler.loginSubmit(it)
                     authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
                 }
@@ -271,17 +284,17 @@ class OAuth2HttpRequestHandler(
         request: OAuth2HttpRequest,
         authorizationCodeHandler: AuthorizationCodeHandler,
     ): OAuth2HttpResponse {
-        val authRequest = request.asValidAuthenticationRequest()
+        val authRequest = request.asValidAuthorizationRequest()
         return when {
             config.interactiveLogin && authRequest.isPromptNone() -> {
                 authenticationError(authRequest.loginRequired())
             }
 
-            (config.interactiveLogin || authRequest.isPrompt()) && request.isFormPostedAuthorizationRequest() -> {
+            (config.interactiveLogin || authRequest.isLoginPrompt()) && request.isFormPostedAuthorizationRequest() -> {
                 seeOther(request.authorizationRequestUrl().toString())
             }
 
-            config.interactiveLogin || authRequest.isPrompt() -> {
+            config.interactiveLogin || authRequest.isLoginPrompt() -> {
                 html(loginRequestHandler.loginHtml(request))
             }
 

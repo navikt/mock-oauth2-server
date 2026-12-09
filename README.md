@@ -90,7 +90,7 @@ It supports multi-issuer setups, all major OAuth2 grant types, token customizati
 
 ## Supported Flows
 
-- OpenID Connect Authorization Code Flow, with PKCE (`plain` and `S256`)
+- OAuth2 and OpenID Connect Authorization Code Flow, with PKCE (`plain` and `S256`). Request `openid` to receive an ID token. If `scope` is omitted, authorization fails with `invalid_scope`.
 - OAuth2 Client Credentials Grant
 - OAuth2 JWT Bearer Grant (On-Behalf-Of flow)
 - OAuth2 Token Exchange Grant
