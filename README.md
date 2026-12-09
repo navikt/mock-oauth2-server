@@ -674,8 +674,8 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
 | OIDC discovery | `GET` | `/{issuerId}/.well-known/openid-configuration` | [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html) |
 | OAuth2 server metadata | `GET` | `/{issuerId}/.well-known/oauth-authorization-server` | [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) |
 | JWKS | `GET` | `/{issuerId}/jwks` | [RFC 7517](https://datatracker.ietf.org/doc/html/rfc7517) |
-| Authorize | `GET` | `/{issuerId}/authorize` | [RFC 6749 §4.1](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1), [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636), [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) |
-| Login submit (`interactiveLogin`) | `POST` | `/{issuerId}/authorize` | none: the login page posts `username` and optional `claims` here |
+| Authorize | `GET`, `POST` | `/{issuerId}/authorize` | [RFC 6749 §4.1](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1), [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636), [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) |
+| Login submit (`interactiveLogin`) | `POST` | `/{issuerId}/authorize?{authorization request}` | none: the login page posts `username` and optional `claims` to the authorize URL with its query string |
 | Token | `POST` | `/{issuerId}/token` | [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749), [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523), [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) |
 | UserInfo | `GET`, `POST` | `/{issuerId}/userinfo` | [OpenID Connect Core §5.3](https://openid.net/specs/openid-connect-core-1_0.html#UserInfo), [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750) |
 | Introspect | `POST` | `/{issuerId}/introspect` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662) |

@@ -84,8 +84,9 @@ private fun AuthenticationRequest.requireHttpFormPostCallback() {
 }
 
 private fun OAuth2HttpRequest.requireNoRequestObject() {
-    if (!url.queryParameter("request").isNullOrBlank()) requestNotSupported()
-    if (!url.queryParameter("request_uri").isNullOrBlank()) requestUriNotSupported()
+    val requestUrl = authorizationRequestUrl()
+    if (!requestUrl.queryParameter("request").isNullOrBlank()) requestNotSupported()
+    if (!requestUrl.queryParameter("request_uri").isNullOrBlank()) requestUriNotSupported()
 }
 
 private fun OAuth2HttpRequest.asValidAuthenticationRequest(): AuthenticationRequest {
@@ -254,28 +255,41 @@ class OAuth2HttpRequestHandler(
     private fun Route.Builder.authorization() =
         apply {
             val authorizationCodeHandler = grantHandlers[AUTHORIZATION_CODE] as AuthorizationCodeHandler
-            get(AUTHORIZATION) {
-                val authRequest = it.asValidAuthenticationRequest()
-                when {
-                    config.interactiveLogin && authRequest.isPromptNone() -> {
-                        authenticationError(authRequest.loginRequired())
-                    }
-
-                    config.interactiveLogin || authRequest.isPrompt() -> {
-                        html(loginRequestHandler.loginHtml(it))
-                    }
-
-                    else -> {
-                        authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest))
-                    }
+            get(AUTHORIZATION) { authorize(it, authorizationCodeHandler) }
+            post(AUTHORIZATION) {
+                if (it.isFormPostedAuthorizationRequest()) {
+                    authorize(it, authorizationCodeHandler)
+                } else {
+                    val authRequest = it.asValidAuthenticationRequest()
+                    val login: Login = loginRequestHandler.loginSubmit(it)
+                    authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
                 }
             }
-            post(AUTHORIZATION) {
-                val authRequest = it.asValidAuthenticationRequest()
-                val login: Login = loginRequestHandler.loginSubmit(it)
-                authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
+        }
+
+    private fun authorize(
+        request: OAuth2HttpRequest,
+        authorizationCodeHandler: AuthorizationCodeHandler,
+    ): OAuth2HttpResponse {
+        val authRequest = request.asValidAuthenticationRequest()
+        return when {
+            config.interactiveLogin && authRequest.isPromptNone() -> {
+                authenticationError(authRequest.loginRequired())
+            }
+
+            (config.interactiveLogin || authRequest.isPrompt()) && request.isFormPostedAuthorizationRequest() -> {
+                seeOther(request.authorizationRequestUrl().toString())
+            }
+
+            config.interactiveLogin || authRequest.isPrompt() -> {
+                html(loginRequestHandler.loginHtml(request))
+            }
+
+            else -> {
+                authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(request.url.issuerId(), authRequest))
             }
         }
+    }
 
     private fun Route.Builder.endSession() =
         any(END_SESSION) {
