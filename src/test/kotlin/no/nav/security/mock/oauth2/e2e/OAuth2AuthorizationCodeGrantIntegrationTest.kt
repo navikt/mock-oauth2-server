@@ -2,6 +2,7 @@ package no.nav.security.mock.oauth2.e2e
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.client
@@ -65,4 +66,31 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
             }
         }
     }
+
+    @Test
+    fun `prompt=login without openid should not show the login page`() {
+        withMockOAuth2Server {
+            client.get(oauth2AuthorizationUrl("prompt" to "login")).use {
+                it.code shouldBe 302
+                checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code") shouldNotBe null
+            }
+        }
+    }
+
+    @Test
+    fun `prompt=none without openid should show the login page with interactive login`() {
+        withMockOAuth2Server(OAuth2Config(interactiveLogin = true)) {
+            client.get(oauth2AuthorizationUrl("prompt" to "none")).use {
+                it.code shouldBe 200
+                it.header("Location") shouldBe null
+            }
+        }
+    }
+
+    private fun MockOAuth2Server.oauth2AuthorizationUrl(parameter: Pair<String, String>) =
+        authorizationEndpointUrl("default")
+            .authenticationRequest(scope = listOf("api"))
+            .newBuilder()
+            .addQueryParameter(parameter.first, parameter.second)
+            .build()
 }
