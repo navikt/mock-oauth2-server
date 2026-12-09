@@ -63,6 +63,7 @@ import no.nav.security.mock.oauth2.requestNotSupported
 import no.nav.security.mock.oauth2.requestUriNotSupported
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import no.nav.security.mock.oauth2.unsupportedGrantType
 import no.nav.security.mock.oauth2.userinfo.userInfo
 import okhttp3.Headers
@@ -119,11 +120,13 @@ class OAuth2HttpRequestHandler(
     private val loginRequestHandler = LoginRequestHandler(templateMapper, config)
     private val debuggerRequestHandler = DebuggerRequestHandler(config.httpServer)
     private val tokenCallbackQueue: BlockingQueue<OAuth2TokenCallback> = LinkedBlockingQueue()
+    private val revokedAccessTokens = RevokedAccessTokens(config.tokenProvider::now)
     private val refreshTokenManager =
         RefreshTokenManager(
             expiryAfterLastUse = config.refreshTokenExpiry.takeIf { it != 0L }?.let(Duration::ofSeconds),
             limit = config.refreshTokenLimit.takeIf { it != 0 },
             now = config.tokenProvider::now,
+            revokedAccessTokens = revokedAccessTokens,
         )
 
     private val grantHandlers: Map<GrantType, GrantHandler> =
@@ -235,8 +238,8 @@ class OAuth2HttpRequestHandler(
             token()
             endSession()
             revocation(refreshTokenManager)
-            userInfo(config.tokenProvider)
-            introspect(config.tokenProvider)
+            userInfo(config.tokenProvider, revokedAccessTokens)
+            introspect(config.tokenProvider, revokedAccessTokens)
             preflight()
             staticAssets()
             get("/favicon.ico") { OAuth2HttpResponse(status = 200) }
@@ -331,6 +334,7 @@ class OAuth2HttpRequestHandler(
             when (val hint = it.formParameters.get("token_type_hint")) {
                 null, "refresh_token", "access_token" -> {
                     refreshTokenManager.revoke(token, clientId)
+                    it.revokeAccessTokenOwnedBy(clientId, token)
                 }
 
                 else -> {
@@ -342,6 +346,17 @@ class OAuth2HttpRequestHandler(
             }
             OAuth2HttpResponse(status = 200)
         }
+
+    private fun OAuth2HttpRequest.revokeAccessTokenOwnedBy(
+        clientId: String,
+        token: String,
+    ) {
+        val claims = runCatching { config.tokenProvider.verify(url.toIssuerUrl(), token) }.getOrNull() ?: return
+        val owner = (claims.getClaim("azp") ?: claims.getClaim("client_id")) as? String
+        if (owner == clientId) {
+            revokedAccessTokens.revoke(token, claims.expirationTime.toInstant())
+        }
+    }
 
     private fun OAuth2HttpRequest.identifiedClientIdOrFail(): String {
         requireWellFormedBasicAuthentication()

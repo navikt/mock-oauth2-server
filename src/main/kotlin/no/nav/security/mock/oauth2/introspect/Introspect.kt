@@ -15,43 +15,49 @@ import no.nav.security.mock.oauth2.http.Route
 import no.nav.security.mock.oauth2.http.authorizationCredentials
 import no.nav.security.mock.oauth2.http.json
 import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import okhttp3.Headers
 import java.util.Date
 
 private val log = KotlinLogging.logger { }
 
-internal fun Route.Builder.introspect(tokenProvider: OAuth2TokenProvider) =
-    post(INTROSPECT) { request ->
-        log.debug { "received request to introspect endpoint, returning active and claims from token" }
+internal fun Route.Builder.introspect(
+    tokenProvider: OAuth2TokenProvider,
+    revokedAccessTokens: RevokedAccessTokens,
+) = post(INTROSPECT) { request ->
+    log.debug { "received request to introspect endpoint, returning active and claims from token" }
 
-        if (!request.headers.authenticated()) {
-            val msg = "The client authentication was invalid"
-            throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(msg), msg)
-        }
-
-        request.verifyToken(tokenProvider)?.let {
-            json(
-                IntrospectResponse(
-                    active = true,
-                    scope = it.getStringClaim("scope"),
-                    clientId = it.getStringClaim("client_id"),
-                    username = it.getStringClaim("username"),
-                    tokenType = it.getStringClaim("token_type") ?: "Bearer",
-                    exp = it.expirationTime.epochSeconds(),
-                    iat = it.issueTime.epochSeconds(),
-                    nbf = it.notBeforeTime.epochSeconds(),
-                    sub = it.subject,
-                    aud = it.audience,
-                    iss = it.issuer,
-                    jti = it.jwtid,
-                ),
-            )
-        } ?: json(IntrospectResponse(false))
+    if (!request.headers.authenticated()) {
+        val msg = "The client authentication was invalid"
+        throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(msg), msg)
     }
 
-private fun OAuth2HttpRequest.verifyToken(tokenProvider: OAuth2TokenProvider): JWTClaimsSet? {
+    request.verifyUnrevokedToken(tokenProvider, revokedAccessTokens)?.let {
+        json(
+            IntrospectResponse(
+                active = true,
+                scope = it.getStringClaim("scope"),
+                clientId = it.getStringClaim("client_id"),
+                username = it.getStringClaim("username"),
+                tokenType = it.getStringClaim("token_type") ?: "Bearer",
+                exp = it.expirationTime.epochSeconds(),
+                iat = it.issueTime.epochSeconds(),
+                nbf = it.notBeforeTime.epochSeconds(),
+                sub = it.subject,
+                aud = it.audience,
+                iss = it.issuer,
+                jti = it.jwtid,
+            ),
+        )
+    } ?: json(IntrospectResponse(false))
+}
+
+private fun OAuth2HttpRequest.verifyUnrevokedToken(
+    tokenProvider: OAuth2TokenProvider,
+    revokedAccessTokens: RevokedAccessTokens,
+): JWTClaimsSet? {
     return try {
-        this.formParameters.get("token")?.let {
+        this.formParameters.get("token")?.takeUnless(revokedAccessTokens::isRevoked)?.let {
             tokenProvider.verify(url.toIssuerUrl(), it)
         }
     } catch (e: Exception) {

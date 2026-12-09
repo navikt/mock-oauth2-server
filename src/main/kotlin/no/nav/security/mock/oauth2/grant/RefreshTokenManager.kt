@@ -2,12 +2,14 @@ package no.nav.security.mock.oauth2.grant
 
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.PlainJWT
+import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.oauth2.sdk.AuthorizationCode
 import com.nimbusds.oauth2.sdk.OAuth2Error
 import com.nimbusds.oauth2.sdk.Scope
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -23,6 +25,7 @@ internal data class RefreshTokenState(
     val grantedScope: Scope? = null,
     val lastUsedAt: Instant? = null,
     val issuedFromCode: AuthorizationCode? = null,
+    val accessTokenExpiryByFingerprint: Map<String, Instant> = emptyMap(),
     val openIdRequested: Boolean = true,
 )
 
@@ -31,6 +34,7 @@ internal class RefreshTokenManager(
     private val expiryAfterLastUse: Duration? = Duration.ofSeconds(OAuth2Config.DEFAULT_REFRESH_TOKEN_EXPIRY),
     private val limit: Int? = OAuth2Config.DEFAULT_REFRESH_TOKEN_LIMIT,
     private val now: () -> Instant = Instant::now,
+    private val revokedAccessTokens: RevokedAccessTokens = RevokedAccessTokens(now),
 ) {
     private var lastPurge: Instant = Instant.MIN
 
@@ -53,24 +57,45 @@ internal class RefreshTokenManager(
         }
     }
 
+    fun recordAccessToken(
+        refreshToken: RefreshToken,
+        accessToken: SignedJWT,
+    ) {
+        val expiresAt = accessToken.jwtClaimsSet.expirationTime?.toInstant()
+        val fingerprint = RevokedAccessTokens.fingerprint(accessToken.serialize())
+        synchronized(leastRecentlyUsedFirst) {
+            val state = leastRecentlyUsedFirst[refreshToken] ?: throw revoked()
+            if (expiresAt != null) {
+                val accepted = state.accessTokenExpiryByFingerprint.filterValues { RevokedAccessTokens.isAcceptedAt(it, now()) }
+                leastRecentlyUsedFirst[refreshToken] = state.copy(accessTokenExpiryByFingerprint = accepted + (fingerprint to expiresAt))
+            }
+        }
+    }
+
     fun revoke(
         refreshToken: RefreshToken,
         clientId: String,
     ) {
-        synchronized(leastRecentlyUsedFirst) {
-            leastRecentlyUsedFirst.computeIfPresent(refreshToken) { _, state ->
-                state.takeUnless { it.clientId == clientId }
-            }
-        }
+        val revoked =
+            synchronized(leastRecentlyUsedFirst) {
+                leastRecentlyUsedFirst[refreshToken]
+                    ?.takeIf { it.clientId == clientId }
+                    ?.also { leastRecentlyUsedFirst.remove(refreshToken) }
+            } ?: return
+        revokedAccessTokens.revokeAll(revoked.accessTokenExpiryByFingerprint)
     }
 
     fun revokeIssuedFrom(
         code: AuthorizationCode,
         issuerId: String,
     ) {
-        synchronized(leastRecentlyUsedFirst) {
-            leastRecentlyUsedFirst.values.removeIf { it.issuedFromCode == code && it.tokenCallback.issuerId() == issuerId }
-        }
+        val revoked =
+            synchronized(leastRecentlyUsedFirst) {
+                val issuedFromCode = leastRecentlyUsedFirst.values.filter { it.issuedFromCode == code && it.tokenCallback.issuerId() == issuerId }
+                leastRecentlyUsedFirst.values.removeAll(issuedFromCode.toSet())
+                issuedFromCode
+            }
+        revoked.forEach { revokedAccessTokens.revokeAll(it.accessTokenExpiryByFingerprint) }
     }
 
     fun rotate(refreshToken: RefreshToken): RefreshToken =
@@ -123,6 +148,8 @@ internal class RefreshTokenManager(
     }
 
     private fun expired() = OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("refresh_token has expired"), "refresh_token has expired")
+
+    private fun revoked() = OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("refresh_token was revoked"), "refresh_token was revoked")
 
     private fun plainJWT(
         jti: String,
