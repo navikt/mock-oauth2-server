@@ -8,6 +8,7 @@ import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.client
 import no.nav.security.mock.oauth2.testutils.get
 import no.nav.security.mock.oauth2.testutils.parse
+import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.testutils.tokenRequest
 import no.nav.security.mock.oauth2.withMockOAuth2Server
 import okhttp3.HttpUrl
@@ -50,6 +51,17 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
             refresh(tokens.getValue("refresh_token").toString(), "scope" to "admin").use {
                 it.code shouldBe 400
                 it.parse<Map<String, Any>>()["error"] shouldBe "invalid_scope"
+            }
+        }
+    }
+
+    @Test
+    fun `authorization request without openid sent with post should return a code`() {
+        withMockOAuth2Server {
+            val form = mapOf("client_id" to "client1", "response_type" to "code", "redirect_uri" to "http://mycallback", "scope" to "api", "state" to "s")
+            client.post(authorizationEndpointUrl("default"), form).use {
+                it.code shouldBe 302
+                checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code") shouldNotBe null
             }
         }
     }
