@@ -5,6 +5,7 @@ import com.nimbusds.oauth2.sdk.AuthorizationCode
 import com.nimbusds.oauth2.sdk.AuthorizationCodeGrant
 import com.nimbusds.oauth2.sdk.AuthorizationRequest
 import com.nimbusds.oauth2.sdk.OAuth2Error
+import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.TokenRequest
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest
 import com.nimbusds.openid.connect.sdk.AuthenticationSuccessResponse
@@ -131,7 +132,7 @@ internal class AuthorizationCodeHandler(
                     tokenRequest.clientIdAsString(),
                     idTokenSubject,
                     authTime,
-                    authorizationRequest.scope,
+                    authorizationRequest.scope ?: Scope(),
                     issuedFromCode = code,
                     openIdRequested = oidcRequest != null,
                 ),

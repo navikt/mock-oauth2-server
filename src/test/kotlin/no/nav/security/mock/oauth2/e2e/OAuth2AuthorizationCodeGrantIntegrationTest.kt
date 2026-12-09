@@ -10,6 +10,7 @@ import no.nav.security.mock.oauth2.testutils.get
 import no.nav.security.mock.oauth2.testutils.parse
 import no.nav.security.mock.oauth2.testutils.tokenRequest
 import no.nav.security.mock.oauth2.withMockOAuth2Server
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -22,37 +23,21 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
     @ValueSource(strings = ["api", "api openid"])
     fun `only authorization with openid returns an id token at exchange and refresh`(scope: String) {
         withMockOAuth2Server(OAuth2Config(rotateRefreshToken = true)) {
-            val code =
-                client.get(authorizationEndpointUrl("default").authenticationRequest(scope = scope.split(' '))).use {
-                    checkNotNull(checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code"))
-                }
-            val tokenUrl = tokenEndpointUrl("default")
-            val tokens =
-                client
-                    .tokenRequest(
-                        tokenUrl,
-                        mapOf(
-                            "grant_type" to "authorization_code",
-                            "client_id" to "client1",
-                            "code" to code,
-                            "redirect_uri" to "http://mycallback",
-                        ),
-                    ).parse<Map<String, Any>>()
+            val tokens = exchange(authorizationCode(authorizationEndpointUrl("default").authenticationRequest(scope = scope.split(' '))))
             val openIdRequested = "openid" in scope
             tokens.containsKey("id_token") shouldBe openIdRequested
 
             val refreshed =
-                client
-                    .tokenRequest(
-                        tokenUrl,
-                        mapOf("grant_type" to "refresh_token", "client_id" to "client1", "refresh_token" to tokens.getValue("refresh_token").toString()),
-                    ).parse<Map<String, Any>>()
+                refresh(tokens.getValue("refresh_token").toString()).use {
+                    it.code shouldBe 200
+                    it.parse<Map<String, Any>>()
+                }
             refreshed.containsKey("id_token") shouldBe openIdRequested
         }
     }
 
     @Test
-    fun `missing scope is processed as an OAuth2 request`() {
+    fun `missing scope is processed as an OAuth2 request with an empty grant`() {
         withMockOAuth2Server {
             val authorizeUrl =
                 authorizationEndpointUrl("default")
@@ -60,9 +45,11 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
                     .newBuilder()
                     .removeAllQueryParameters("scope")
                     .build()
-            client.get(authorizeUrl).use {
-                it.code shouldBe 302
-                checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code") shouldNotBe null
+            val tokens = exchange(authorizationCode(authorizeUrl))
+
+            refresh(tokens.getValue("refresh_token").toString(), "scope" to "admin").use {
+                it.code shouldBe 400
+                it.parse<Map<String, Any>>()["error"] shouldBe "invalid_scope"
             }
         }
     }
@@ -93,4 +80,28 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
             .newBuilder()
             .addQueryParameter(parameter.first, parameter.second)
             .build()
+
+    private fun authorizationCode(authorizeUrl: HttpUrl): String =
+        client.get(authorizeUrl).use {
+            it.code shouldBe 302
+            checkNotNull(checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code"))
+        }
+
+    private fun MockOAuth2Server.exchange(code: String): Map<String, Any> =
+        client
+            .tokenRequest(
+                tokenEndpointUrl("default"),
+                mapOf("grant_type" to "authorization_code", "client_id" to "client1", "code" to code, "redirect_uri" to "http://mycallback"),
+            ).use {
+                it.code shouldBe 200
+                it.parse()
+            }
+
+    private fun MockOAuth2Server.refresh(
+        refreshToken: String,
+        vararg parameters: Pair<String, String>,
+    ) = client.tokenRequest(
+        tokenEndpointUrl("default"),
+        mapOf("grant_type" to "refresh_token", "client_id" to "client1", "refresh_token" to refreshToken) + parameters,
+    )
 }
