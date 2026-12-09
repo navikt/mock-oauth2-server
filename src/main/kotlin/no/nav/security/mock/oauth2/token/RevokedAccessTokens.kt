@@ -17,8 +17,9 @@ internal class RevokedAccessTokens(
 
     fun revokeAll(expiryByFingerprint: Map<String, Instant>) {
         synchronized(expiryByFingerprintOldestFirst) {
-            expiryByFingerprintOldestFirst.values.removeIf { !isAcceptedAt(it, now()) }
-            expiryByFingerprintOldestFirst.putAll(expiryByFingerprint)
+            val at = now()
+            expiryByFingerprintOldestFirst.values.removeIf { !isAcceptedAt(it, at) }
+            expiryByFingerprintOldestFirst.putAll(expiryByFingerprint.filterValues { isAcceptedAt(it, at) })
             evictOldestBeyondLimit()
         }
     }
@@ -36,7 +37,9 @@ internal class RevokedAccessTokens(
     companion object {
         private const val LIMIT = 10_000
 
-        fun fingerprint(accessToken: String): String = Base64URL.encode(MessageDigest.getInstance("SHA-256").digest(accessToken.toByteArray())).toString()
+        fun fingerprint(accessToken: String): String = Base64URL.encode(MessageDigest.getInstance("SHA-256").digest(signingInput(accessToken))).toString()
+
+        private fun signingInput(accessToken: String): ByteArray = accessToken.substringBeforeLast('.').toByteArray()
 
         fun isAcceptedAt(
             expiresAt: Instant,

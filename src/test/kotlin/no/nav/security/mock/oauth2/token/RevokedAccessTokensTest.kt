@@ -17,4 +17,21 @@ internal class RevokedAccessTokensTest {
 
         revokedAccessTokens.isRevoked("token-a") shouldBe true
     }
+
+    @Test
+    fun `revocation should hold for the same token with another signature`() {
+        val revokedAccessTokens = RevokedAccessTokens { Instant.parse("2026-01-01T00:00:00Z") }
+        revokedAccessTokens.revoke("header.payload.signature", Instant.parse("2026-01-01T00:05:00Z"))
+
+        revokedAccessTokens.isRevoked("header.payload.malleated-signature") shouldBe true
+    }
+
+    @Test
+    fun `token that is no longer accepted should not take a place in the registry`() {
+        val now = Instant.parse("2026-01-01T00:00:00Z")
+        val revokedAccessTokens = RevokedAccessTokens { now }
+        revokedAccessTokens.revoke("expired", now.minusSeconds(3600))
+
+        revokedAccessTokens.isRevoked("expired") shouldBe false
+    }
 }
