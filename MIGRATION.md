@@ -1,15 +1,5 @@
 # Migration guide
 
-## Migrating to 9.0.0
-
-### Authorization requests without `openid` are OAuth2 requests
-
-Previously, the authorize endpoint only accepted OpenID Connect requests: a `scope` without `openid` was redirected with `invalid_request`, and every authorization code flow returned an `id_token`.
-
-**New behavior (9.0.0):** a request whose `scope` does not contain `openid` is a plain OAuth2 authorization request. The token endpoint returns no `id_token` for it, neither for the authorization code nor for its refresh tokens. A request without `scope` is redirected with `invalid_scope` instead of `invalid_request`, as allowed by [RFC 6749 section 3.3](https://www.rfc-editor.org/rfc/rfc6749#section-3.3). `prompt` and `nonce` only apply to requests with `openid`.
-
-**Migration:** add `openid` to the `scope` of authorization requests that need an `id_token`, and update tests that expect `invalid_request` for a missing `scope`.
-
 ## Migrating to 8.0.0
 
 ### Authorize endpoint errors are sent to the client

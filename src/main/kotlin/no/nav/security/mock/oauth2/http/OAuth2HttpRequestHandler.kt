@@ -56,7 +56,6 @@ import no.nav.security.mock.oauth2.grant.TokenExchangeGrantHandler
 import no.nav.security.mock.oauth2.introspect.introspect
 import no.nav.security.mock.oauth2.invalidClient
 import no.nav.security.mock.oauth2.invalidRequest
-import no.nav.security.mock.oauth2.invalidScope
 import no.nav.security.mock.oauth2.login.Login
 import no.nav.security.mock.oauth2.login.LoginRequestHandler
 import no.nav.security.mock.oauth2.missingParameter
@@ -109,7 +108,6 @@ private fun OAuth2HttpRequest.asValidAuthorizationRequest(): AuthorizationReques
         requireHttpFormPostCallback()
         requireSupportedResponseType()
         requireSupportedCodeChallengeMethod()
-        if (scope.isNullOrEmpty()) invalidScope("scope is required")
     }
 }
 

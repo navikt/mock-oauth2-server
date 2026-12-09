@@ -1,6 +1,7 @@
 package no.nav.security.mock.oauth2.e2e
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.client
@@ -50,7 +51,7 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
     }
 
     @Test
-    fun `missing scope redirects with invalid_scope`() {
+    fun `missing scope is processed as an OAuth2 request`() {
         withMockOAuth2Server {
             val authorizeUrl =
                 authorizationEndpointUrl("default")
@@ -60,7 +61,7 @@ class OAuth2AuthorizationCodeGrantIntegrationTest {
                     .build()
             client.get(authorizeUrl).use {
                 it.code shouldBe 302
-                checkNotNull(it.header("Location")).toHttpUrl().queryParameter("error") shouldBe "invalid_scope"
+                checkNotNull(it.header("Location")).toHttpUrl().queryParameter("code") shouldNotBe null
             }
         }
     }

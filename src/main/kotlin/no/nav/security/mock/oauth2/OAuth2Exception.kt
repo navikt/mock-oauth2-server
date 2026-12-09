@@ -44,6 +44,4 @@ internal fun requestUriNotSupported(): Nothing = throw OAuth2Exception(OAuth2Err
 
 internal fun invalidClient(message: String): Nothing = throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(message), message)
 
-internal fun invalidScope(message: String): Nothing = throw OAuth2Exception(OAuth2Error.INVALID_SCOPE.setDescription(message), message)
-
 fun notFound(message: String): Nothing = throw OAuth2Exception(ErrorObject("not_found", "Resource not found", HTTPResponse.SC_NOT_FOUND), message)
