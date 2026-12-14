@@ -9,9 +9,11 @@ import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.USER_INFO
 import no.nav.security.mock.oauth2.http.OAuth2HttpRequest
 import no.nav.security.mock.oauth2.http.OAuth2HttpResponse
+import no.nav.security.mock.oauth2.http.Route
 import no.nav.security.mock.oauth2.http.routes
 import no.nav.security.mock.oauth2.token.KeyProvider
 import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Test
@@ -130,3 +132,5 @@ internal class UserInfoTest {
             null,
         )
 }
+
+private fun Route.Builder.userInfo(tokenProvider: OAuth2TokenProvider) = userInfo(tokenProvider, RevokedAccessTokens(tokenProvider::now))

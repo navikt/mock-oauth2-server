@@ -11,11 +11,13 @@ import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.INTROSPECT
 import no.nav.security.mock.oauth2.http.OAuth2HttpRequest
 import no.nav.security.mock.oauth2.http.OAuth2HttpResponse
+import no.nav.security.mock.oauth2.http.Route
 import no.nav.security.mock.oauth2.http.routes
 import no.nav.security.mock.oauth2.testutils.nimbusTokenRequest
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.token.KeyProvider
 import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Test
@@ -316,3 +318,5 @@ internal class IntrospectTest {
             body = token?.let { "token=$it&token_type_hint=access_token" },
         )
 }
+
+private fun Route.Builder.introspect(tokenProvider: OAuth2TokenProvider) = introspect(tokenProvider, RevokedAccessTokens(tokenProvider::now))

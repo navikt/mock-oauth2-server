@@ -1,5 +1,23 @@
 # Migration guide
 
+## Migrating to 9.0.0
+
+### Introspection and UserInfo reject revoked access tokens
+
+Previously, `/revoke` returned `200` for access tokens without revoking them.
+
+**New behavior (9.0.0):** `/introspect` returns `{"active": false}` for revoked access tokens, and `/userinfo` returns `401 invalid_token`. Resource servers that validate JWTs locally do not see revocations and can still accept the token until it expires.
+
+An access token is revoked when:
+
+- it is sent to `/revoke` and its `azp` (or `client_id` if `azp` is absent) is a string that matches the requesting client ID. By default, only access tokens from the authorization code grant carry `azp`, so `/revoke` returns `200` without revoking access tokens from other grants.
+- the refresh token issued with it is revoked, as recommended by [RFC 7009 section 2.1](https://www.rfc-editor.org/rfc/rfc7009#section-2.1). This includes access tokens issued by later refresh requests.
+- the authorization code it was issued from is used again, as recommended by [RFC 6749 section 4.1.2](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2).
+
+Revoking through a refresh token or a reused code only reaches access tokens while the server still holds that refresh token, which is limited by `refreshTokenLimit` and `refreshTokenExpiry`. The server keeps the latest 10,000 revocations; beyond that, the oldest revoked access token is accepted again until it expires.
+
+**Migration:** update tests that expect a revoked access token to remain active at either endpoint.
+
 ## Migrating to 8.0.0
 
 ### Authorize endpoint errors are sent to the client

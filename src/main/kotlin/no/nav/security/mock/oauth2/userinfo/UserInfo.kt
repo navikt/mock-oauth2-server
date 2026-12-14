@@ -13,14 +13,19 @@ import no.nav.security.mock.oauth2.http.Route
 import no.nav.security.mock.oauth2.http.authorizationCredentials
 import no.nav.security.mock.oauth2.http.json
 import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import okhttp3.Headers
 
 private val log = KotlinLogging.logger { }
 
-internal fun Route.Builder.userInfo(tokenProvider: OAuth2TokenProvider): Route.Builder {
+internal fun Route.Builder.userInfo(
+    tokenProvider: OAuth2TokenProvider,
+    revokedAccessTokens: RevokedAccessTokens,
+): Route.Builder {
     val userInfoResponse: RequestHandler = {
         log.debug { "received request to userinfo endpoint, returning claims from token" }
         val claims = it.verifyBearerToken(tokenProvider)
+        if (revokedAccessTokens.isRevoked(it.headers.bearerToken())) throw invalidToken("access token has been revoked")
         json(claims.toJSONObject())
     }
     return get(USER_INFO, requestHandler = userInfoResponse)

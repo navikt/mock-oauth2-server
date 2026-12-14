@@ -13,6 +13,7 @@ import no.nav.security.mock.oauth2.testutils.ParsedTokenResponse
 import no.nav.security.mock.oauth2.testutils.audience
 import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.client
+import no.nav.security.mock.oauth2.testutils.get
 import no.nav.security.mock.oauth2.testutils.parse
 import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.testutils.shouldBeValidFor
@@ -22,6 +23,7 @@ import no.nav.security.mock.oauth2.testutils.tokenRequest
 import no.nav.security.mock.oauth2.testutils.verifyWith
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.withMockOAuth2Server
+import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -312,10 +314,10 @@ class RefreshTokenGrantIntegrationTest {
             val scope = listOf("openid")
             val refreshTokenFromOtherCode = authCodeFlowRefreshToken(issuerId, scope)
             val code = authorizationCode(issuerId, scope)
-            val issuedRefreshToken = redeem(issuerId, code).toTokenResponse().refreshToken.shouldNotBeNull()
+            val issuedTokens = redeem(issuerId, code).toTokenResponse()
             val refreshToken =
                 client
-                    .refreshTokenRequest(this, issuerId, issuedRefreshToken)
+                    .refreshTokenRequest(this, issuerId, issuedTokens.refreshToken.shouldNotBeNull())
                     .toTokenResponse()
                     .refreshToken
                     .shouldNotBeNull()
@@ -323,6 +325,9 @@ class RefreshTokenGrantIntegrationTest {
             redeem(issuerId, code).use { it.shouldBeInvalidGrant() }
 
             client.refreshTokenRequest(this, issuerId, refreshToken).use { it.shouldBeInvalidGrant() }
+            client.get(userInfoUrl(issuerId), Headers.headersOf("Authorization", "Bearer ${issuedTokens.accessToken.shouldNotBeNull().serialize()}")).use {
+                it.code shouldBe 401
+            }
             client.refreshTokenRequest(this, issuerId, refreshTokenFromOtherCode).use { it.code shouldBe 200 }
         }
     }
