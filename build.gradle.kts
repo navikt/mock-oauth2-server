@@ -17,7 +17,7 @@ val freemarkerVersion = "2.3.35"
 val kotestVersion = "6.2.7"
 val bouncyCastleVersion = "1.87"
 val httpCore5Version = "5.5"
-val springBootVersion = "4.2.0"
+val springBootVersion = "4.2.1"
 val reactorTestVersion = "3.9.1"
 val ktorVersion = "3.6.2"
 
