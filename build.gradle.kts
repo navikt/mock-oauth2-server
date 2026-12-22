@@ -19,7 +19,7 @@ val bouncyCastleVersion = "1.87"
 val httpCore5Version = "5.5"
 val springBootVersion = "4.2.1"
 val reactorTestVersion = "3.9.1"
-val ktorVersion = "3.6.2"
+val ktorVersion = "3.6.3"
 
 val mainClassKt = "no.nav.security.mock.oauth2.StandaloneMockOAuth2ServerKt"
 
@@ -29,7 +29,7 @@ plugins {
     id("se.patrikerdes.use-latest-versions") version "0.2.19"
     id("io.github.ben-manes.versions") version "0.67.0"
     id("org.jmailen.kotlinter") version "6.0.0"
-    id("com.google.cloud.tools.jib") version "3.5.5"
+    id("com.google.cloud.tools.jib") version "3.5.6"
     id("com.vanniktech.maven.publish") version "0.37.0"
     id("org.jetbrains.dokka") version "2.3.1"
     id("io.github.usefulness.maven-sympathy") version "0.3.0"
