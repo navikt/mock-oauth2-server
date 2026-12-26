@@ -70,6 +70,19 @@ internal class OAuth2ConfigTest {
     }
 
     @Test
+    fun `pushed authorization requests should be off by default and read from json`() {
+        OAuth2Config.fromJson("{}").apply {
+            pushedAuthorizationRequests shouldBe false
+            pushedAuthorizationRequestExpiry shouldBe 600
+        }
+        OAuth2Config.fromJson("""{"pushedAuthorizationRequests": true, "pushedAuthorizationRequestExpiry": 30}""").apply {
+            pushedAuthorizationRequests shouldBe true
+            pushedAuthorizationRequestExpiry shouldBe 30
+        }
+        shouldThrow<DatabindException> { OAuth2Config.fromJson("""{"pushedAuthorizationRequestExpiry": 0}""") }
+    }
+
+    @Test
     fun `create full config from json with multiple tokenCallbacks`() {
         val config = OAuth2Config.fromJson(configJson)
         config.interactiveLogin shouldBe true

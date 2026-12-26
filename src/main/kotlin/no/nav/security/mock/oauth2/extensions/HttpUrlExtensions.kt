@@ -10,6 +10,7 @@ import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.INTROSPECT
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.JWKS
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.OAUTH2_WELL_KNOWN
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.OIDC_WELL_KNOWN
+import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.PUSHED_AUTHORIZATION_REQUEST
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.REVOKE
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.TOKEN
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.USER_INFO
@@ -25,6 +26,7 @@ object OAuth2Endpoints {
     const val JWKS = "/jwks"
     const val USER_INFO = "/userinfo"
     const val INTROSPECT = "/introspect"
+    const val PUSHED_AUTHORIZATION_REQUEST = "/pushed-authorization-request"
     const val DEBUGGER = "/debugger"
     const val DEBUGGER_CALLBACK = "/debugger/callback"
 
@@ -39,6 +41,7 @@ object OAuth2Endpoints {
             JWKS,
             USER_INFO,
             INTROSPECT,
+            PUSHED_AUTHORIZATION_REQUEST,
             DEBUGGER,
             DEBUGGER_CALLBACK,
         )
@@ -81,6 +84,8 @@ fun HttpUrl.toIssuerUrl(): HttpUrl = issuer()
 fun HttpUrl.toUserInfoUrl(): HttpUrl = issuer(USER_INFO)
 
 fun HttpUrl.toIntrospectUrl(): HttpUrl = issuer(INTROSPECT)
+
+fun HttpUrl.toPushedAuthorizationRequestUrl(): HttpUrl = issuer(PUSHED_AUTHORIZATION_REQUEST)
 
 fun HttpUrl.toDebuggerUrl(): HttpUrl = issuer(DEBUGGER)
 
