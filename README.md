@@ -612,7 +612,7 @@ curl -X POST "http://localhost:8080/default/pushed-authorization-request" \
 }
 ```
 
-The client identifies itself in the same way as at the revocation endpoint, and the pushed request is checked like an authorization request. A `request_uri` belongs to the client and issuer that pushed it, expires, and is used up when a code (or `login_required`) is returned, so reloading the login page works. Only the pushed parameters are used; other parameters sent to `/authorize` are ignored. Any other `request_uri` is still refused. Pushing a signed request object (`request`) is not supported, and pushing is never required.
+The client identifies itself in the same way as at the revocation endpoint, and the pushed request is checked like an authorization request. A `request_uri` belongs to the client and issuer that pushed it, expires, and is used up when a code (or `login_required`) is returned, so reloading the login page works. Its lifetime is checked again when the login page is submitted. Only the pushed parameters are used; other parameters sent to `/authorize` are ignored. Any other `request_uri` is still refused. Pushing a signed request object (`request`) is not supported, and pushing is never required.
 
 ### Debugger
 
@@ -699,7 +699,6 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
 | Login submit (`interactiveLogin`) | `POST` | `/{issuerId}/authorize?{authorization request}` | none: the login page posts `username` and optional `claims` to the authorize URL with its query string |
 | Pushed authorization request (`pushedAuthorizationRequests`) | `POST` | `/{issuerId}/pushed-authorization-request` | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) |
 | Token | `POST` | `/{issuerId}/token` | [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749), [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523), [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) |
-| Pushed authorization request | that the request identifies a client, that `client_id` matches it, and the same request validation as at authorize | the client credentials |
 | UserInfo | `GET`, `POST` | `/{issuerId}/userinfo` | [OpenID Connect Core §5.3](https://openid.net/specs/openid-connect-core-1_0.html#UserInfo), [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750) |
 | Introspect | `POST` | `/{issuerId}/introspect` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662) |
 | Revoke | `POST` | `/{issuerId}/revoke` | [RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009) |
@@ -741,6 +740,7 @@ The mock rejects invalid requests like a real authorization server, so your test
 | Endpoint | Checks like a real server | Does not check |
 |---|---|---|
 | Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
+| Pushed authorization request | that the request identifies a client, that `client_id` matches it, and the same request validation as at authorize | the client credentials |
 | Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
 | UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
 | Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
