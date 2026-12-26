@@ -105,6 +105,22 @@ class OAuth2TokenProvider
                 .sign(issuerUrl.issuerId(), oAuth2TokenCallback.typeHeader(tokenRequest))
         }
 
+        /** Re-signs an access token with the `cnf.jkt` claim of RFC 9449 section 6.1. */
+        internal fun bindToKey(
+            accessToken: String,
+            issuerId: String,
+            thumbprint: String,
+        ): SignedJWT {
+            val token = SignedJWT.parse(accessToken)
+            val claims = token.jwtClaimsSet
+            val confirmation = claims.getJSONObjectClaim("cnf").orEmpty() + ("jkt" to thumbprint)
+            return JWTClaimsSet
+                .Builder(claims)
+                .claim("cnf", confirmation)
+                .build()
+                .sign(issuerId, token.header.type.type)
+        }
+
         @JvmOverloads
         fun jwt(
             claims: Map<String, Any>,

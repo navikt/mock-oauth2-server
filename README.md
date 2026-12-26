@@ -595,6 +595,19 @@ Access-Control-Allow-Methods: POST, GET, OPTIONS
 
 Browser based OAuth2 clients and SPAs can call the token, JWKS and other endpoints directly without any proxy setup.
 
+### DPoP
+
+With `"dpop": true` (or `OAuth2Config(dpop = true)`) the server implements [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449), Demonstrating Proof of Possession. Requests that send no `DPoP` header keep getting `Bearer` tokens.
+
+- The token endpoint accepts a proof for every grant type. The response then has `token_type` `DPoP` and the access token carries the key thumbprint in `cnf.jkt`. An unacceptable proof gives `invalid_dpop_proof`.
+- Refresh tokens of public clients (requests without client authentication) are bound to the key, and refreshing needs a proof for the same key.
+- The `dpop_jkt` authorization request parameter binds the authorization code to a key.
+- `userinfo` requires `Authorization: DPoP <token>` and a proof with `ath` for a bound token, and refuses a bound token sent as `Bearer`.
+- Introspection returns `token_type` `DPoP` and `cnf` for a bound token.
+- The discovery document lists `dpop_signing_alg_values_supported` (RSA and ECDSA algorithms; `EdDSA` is not supported).
+
+A proof is accepted up to 5 minutes after its `iat` (1 minute of clock skew into the future) and only once. Both are checked against the system clock, not a configured `systemTime`. With `"dpopRequireNonce": true` the token and userinfo endpoints answer `use_dpop_nonce` with a `DPoP-Nonce` header until the proof carries that nonce; a nonce is valid for 5 minutes.
+
 ### Debugger
 
 Point your browser to `http://localhost:8080/default/debugger` to open the OAuth2 client debugger. It implements the Authorization Code Flow and lets you inspect request parameters and token responses interactively. When the authorize endpoint sends an error to the debugger, the error page shows `error`, `error_description`, `error_uri` and `state`.
@@ -627,6 +640,8 @@ When neither `JSON_CONFIG` nor `JSON_CONFIG_PATH` is set, the server looks for a
 | `refreshTokenExpiry` | Seconds a refresh token stays valid after it was issued or last used in a successful refresh, measured on the token provider's clock. A rotated token gets a full lifetime of its own. Default `86400` (24 hours); `0` disables expiry. Negative values are rejected. |
 | `refreshTokenLimit`  | Maximum number of refresh tokens kept in memory. Once exceeded, the least recently used is dropped and refreshing with it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept token takes about 1.1 KB of heap. |
 | `authorizationCodeLimit` | Maximum number of unredeemed authorization codes kept in memory. Once exceeded, the oldest is dropped and redeeming it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept code takes about 2.5 KB of heap. |
+| `dpop`               | `true` or `false`. When `true`, the server supports [DPoP](#dpop) ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)). Default `false`. |
+| `dpopRequireNonce`   | `true` or `false`. When `true`, DPoP proofs must carry a nonce issued by the server. Needs `dpop`. Default `false`. |
 | `httpServer`         | The HTTP server implementation to use: `NettyWrapper` (default) or `MockWebServerWrapper`, which keeps every request in memory for `takeRequest()`. Can also be a JSON object with HTTPS enabled, for either type: `{"type": "NettyWrapper", "ssl": {...}}`. In a JVM test, `OAuth2Config` defaults to `MockWebServerWrapper`. |
 | `tokenCallbacks`     | A list of [`RequestMappingTokenCallback`](src/main/kotlin/no/nav/security/mock/oauth2/token/OAuth2TokenCallback.kt) objects that define which claims to return based on request parameters.                                                                                       |
 

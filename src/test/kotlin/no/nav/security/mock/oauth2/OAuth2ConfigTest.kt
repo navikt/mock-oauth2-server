@@ -52,6 +52,13 @@ internal class OAuth2ConfigTest {
     }
 
     @Test
+    fun `DPoP should be off by default and required for requiring a nonce`() {
+        OAuth2Config.fromJson("{}").dpop shouldBe false
+        OAuth2Config.fromJson("""{"dpop": true, "dpopRequireNonce": true}""").dpopRequireNonce shouldBe true
+        shouldThrow<DatabindException> { OAuth2Config.fromJson("""{"dpopRequireNonce": true}""") }
+    }
+
+    @Test
     fun `negative refresh token expiry or limit should be rejected`() {
         shouldThrow<DatabindException> { OAuth2Config.fromJson("""{"refreshTokenExpiry": -1}""") }
         shouldThrow<DatabindException> { OAuth2Config.fromJson("""{"refreshTokenLimit": -1}""") }
