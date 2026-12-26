@@ -9,6 +9,7 @@ import no.nav.security.mock.oauth2.extensions.grantType
 import no.nav.security.mock.oauth2.extensions.replaceValues
 import no.nav.security.mock.oauth2.extensions.scopesWithoutOidcScopes
 import no.nav.security.mock.oauth2.grant.audienceOrEmpty
+import no.nav.security.mock.oauth2.grant.resourcesOrEmpty
 import java.time.Duration
 import java.util.UUID
 
@@ -51,10 +52,11 @@ open class DefaultOAuth2TokenCallback
         override fun typeHeader(tokenRequest: TokenRequest): String = typeHeader
 
         override fun audience(tokenRequest: TokenRequest): List<String> {
-            val audienceParam = tokenRequest.audienceOrEmpty()
+            // RFC 8693 section 2.1: audience and resource may be used together
+            val targets = tokenRequest.audienceOrEmpty() + tokenRequest.resourcesOrEmpty().map { it.toString() }
             return when {
                 audience != null -> audience
-                audienceParam.isNotEmpty() -> audienceParam
+                targets.isNotEmpty() -> targets
                 tokenRequest.scope != null -> tokenRequest.scopesWithoutOidcScopes()
                 else -> listOf("default")
             }
@@ -88,7 +90,7 @@ data class RequestMappingTokenCallback(
 
     override fun typeHeader(tokenRequest: TokenRequest): String = resolve(tokenRequest).typeHeader
 
-    override fun audience(tokenRequest: TokenRequest): List<String> = resolve(tokenRequest).claims["aud"].toAudienceList()
+    override fun audience(tokenRequest: TokenRequest): List<String> = resolve(tokenRequest).audienceFor(tokenRequest)
 
     override fun addClaims(tokenRequest: TokenRequest): Map<String, Any> = resolve(tokenRequest).claims
 
@@ -119,7 +121,7 @@ data class RequestMappingTokenCallback(
 
         override fun typeHeader(tokenRequest: TokenRequest): String = resolve(tokenRequest, extraMatchParams).typeHeader
 
-        override fun audience(tokenRequest: TokenRequest): List<String> = resolve(tokenRequest, extraMatchParams).claims["aud"].toAudienceList()
+        override fun audience(tokenRequest: TokenRequest): List<String> = resolve(tokenRequest, extraMatchParams).audienceFor(tokenRequest)
 
         override fun addClaims(tokenRequest: TokenRequest): Map<String, Any> = resolve(tokenRequest, extraMatchParams).claims
     }
@@ -151,7 +153,10 @@ data class RequestMappingTokenCallback(
     private data class ResolvedMapping(
         val claims: Map<String, Any>,
         val typeHeader: String,
-    )
+    ) {
+        fun audienceFor(tokenRequest: TokenRequest): List<String> =
+            if ("aud" in claims) claims["aud"].toAudienceList() else tokenRequest.resourcesOrEmpty().map { it.toString() }
+    }
 }
 
 data class RequestMapping(
