@@ -218,6 +218,16 @@ class DPoPIntegrationTest {
     }
 
     @Test
+    fun `userinfo should refuse a DPoP token it cannot verify`() {
+        withMockOAuth2Server(config = config) {
+            userInfo("DPoP garbage", key, "garbage").asClue {
+                it.code shouldBe 401
+                it.header("WWW-Authenticate").orEmpty() shouldContain "DPoP error=\"invalid_token\""
+            }
+        }
+    }
+
+    @Test
     fun `introspection should report the key binding`() {
         withMockOAuth2Server(config = config) {
             val response =

@@ -106,6 +106,7 @@ internal class DPoPTest {
             "DPoP proof is not a signed JWT" to withPrivateKey,
             "DPoP proof is missing the htm claim" to signed(withoutHtm),
             "DPoP proof is missing the htu claim" to signed(withoutHtu),
+            "htu is not an HTTP URL" to signed(JWTClaimsSet.Builder(claims).claim("htu", "urn:example").build()),
         ).forEach { (description, proof) ->
             description.asClue { rejected(proof).errorObject.description shouldBe description }
         }

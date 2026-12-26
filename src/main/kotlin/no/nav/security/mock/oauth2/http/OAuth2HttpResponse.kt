@@ -79,13 +79,13 @@ data class WellKnown(
     val codeChallengeMethodsSupported: List<String> = listOf("plain", "S256"),
     @JsonProperty("request_uri_parameter_supported")
     val requestUriParameterSupported: Boolean = false,
-    @JsonProperty("dpop_signing_alg_values_supported")
-    @get:JsonInclude(JsonInclude.Include.NON_NULL)
-    val dpopSigningAlgValuesSupported: List<String>? = null,
     @JsonProperty("scopes_supported")
     val scopesSupported: List<String> = listOf("openid"),
     @JsonProperty("claims_supported")
     val claimsSupported: List<String> = listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid"),
+    @JsonProperty("dpop_signing_alg_values_supported")
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val dpopSigningAlgValuesSupported: List<String>? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
