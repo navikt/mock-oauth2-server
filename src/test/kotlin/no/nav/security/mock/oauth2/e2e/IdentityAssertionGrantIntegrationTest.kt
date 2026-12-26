@@ -105,6 +105,7 @@ class IdentityAssertionGrantIntegrationTest {
             listOf(
                 "invalid_client" to exchange(secret = null),
                 "invalid_request" to exchange("subject_token" to "garbage"),
+                "invalid_request" to exchange("subject_token" to idTokenWithoutSubject()),
                 "invalid_request" to exchange("subject_token" to accessToken),
                 "invalid_request" to exchange("subject_token" to idToken(issuer = "other")),
                 "invalid_request" to exchange("subject_token" to idToken(audience = "other-client")),
@@ -114,6 +115,13 @@ class IdentityAssertionGrantIntegrationTest {
                 "invalid_target" to exchange("resource" to "not-absolute"),
                 "invalid_target" to exchange("resource" to "https://api.example/#fragment"),
             ).forEach { (error, response) -> response.shouldFailWith(error) }
+        }
+    }
+
+    @Test
+    fun `the exchange refuses a request without a subject token`() {
+        withMockOAuth2Server(config) {
+            postExchange("audience" to issuerUrl("api").toString(), subjectToken = null).shouldFailWith("invalid_request")
         }
     }
 
@@ -275,14 +283,22 @@ class IdentityAssertionGrantIntegrationTest {
                 ) + listOfNotNull(secret?.let { "client_secret" to it }) + overrides,
         )
 
-    private fun MockOAuth2Server.postExchange(vararg repeatable: Pair<String, String>): Response {
+    private fun MockOAuth2Server.idTokenWithoutSubject() =
+        config.tokenProvider
+            .jwt(mapOf("iss" to issuerUrl("idp").toString(), "aud" to "my-client"), issuerId = "idp")
+            .serialize()
+
+    private fun MockOAuth2Server.postExchange(
+        vararg repeatable: Pair<String, String>,
+        subjectToken: String? = idToken(),
+    ): Response {
         val form =
             FormBody
                 .Builder()
                 .add("grant_type", GrantType.TOKEN_EXCHANGE.value)
                 .add("requested_token_type", ID_JAG)
                 .add("subject_token_type", ID_TOKEN)
-                .add("subject_token", idToken())
+                .apply { subjectToken?.let { add("subject_token", it) } }
                 .add("client_id", "my-client")
                 .add("client_secret", "secret")
                 .apply { repeatable.forEach { add(it.first, it.second) } }
