@@ -24,6 +24,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.netty.handler.codec.http.HttpHeaderNames
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.OAuth2Exception
+import no.nav.security.mock.oauth2.clientauth.CLIENT_ASSERTION_SIGNING_ALGORITHMS
+import no.nav.security.mock.oauth2.clientauth.ClientAssertionValidator
 import no.nav.security.mock.oauth2.debugger.DebuggerRequestHandler
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.AUTHORIZATION
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.END_SESSION
@@ -119,6 +121,7 @@ class OAuth2HttpRequestHandler(
     private val loginRequestHandler = LoginRequestHandler(templateMapper, config)
     private val debuggerRequestHandler = DebuggerRequestHandler(config.httpServer)
     private val tokenCallbackQueue: BlockingQueue<OAuth2TokenCallback> = LinkedBlockingQueue()
+    private val clientAssertionValidator = config.clientAssertionKeys?.let { ClientAssertionValidator(it, config.tokenProvider::now) }
     private val refreshTokenManager =
         RefreshTokenManager(
             expiryAfterLastUse = config.refreshTokenExpiry.takeIf { it != 0L }?.let(Duration::ofSeconds),
@@ -248,12 +251,22 @@ class OAuth2HttpRequestHandler(
     private fun Route.Builder.wellKnown() =
         get(OIDC_WELL_KNOWN, OAUTH2_WELL_KNOWN) {
             log.debug { "returning well-known json data for url=${it.url}" }
-            json(
+            val wellKnown =
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
-                ),
-            )
+                )
+            json(if (clientAssertionValidator == null) wellKnown else wellKnown.withPrivateKeyJwt())
         }
+
+    private fun WellKnown.withPrivateKeyJwt() =
+        copy(
+            tokenEndpointAuthMethodsSupported = listOf("client_secret_basic", "client_secret_post", "private_key_jwt", "none"),
+            tokenEndpointAuthSigningAlgValuesSupported = CLIENT_ASSERTION_SIGNING_ALGORITHMS.map { it.name },
+        )
+
+    private fun OAuth2HttpRequest.validateClientAssertion() {
+        clientAssertionValidator?.validate(this, url.toIssuerUrl().toString())
+    }
 
     private fun Route.Builder.jwks() =
         get(JWKS) {
@@ -326,6 +339,7 @@ class OAuth2HttpRequestHandler(
     private fun Route.Builder.revocation(refreshTokenManager: RefreshTokenManager) =
         post(REVOKE) {
             log.debug { "handle revocation request $it" }
+            it.validateClientAssertion()
             val clientId = it.identifiedClientIdOrFail()
             val token: RefreshToken = it.formParameters.get("token") ?: missingParameter("token")
             when (val hint = it.formParameters.get("token_type_hint")) {
@@ -363,6 +377,7 @@ class OAuth2HttpRequestHandler(
                 log.debug { "handle token request $it" }
                 it.requireWellFormedBasicAuthentication()
                 val grantType = it.grantType()
+                it.validateClientAssertion()
                 val issuerId = it.url.issuerId()
                 val tokenCallback: OAuth2TokenCallback =
                     if (grantType in grantsThatTakeEnqueuedCallbackAfterValidation) {

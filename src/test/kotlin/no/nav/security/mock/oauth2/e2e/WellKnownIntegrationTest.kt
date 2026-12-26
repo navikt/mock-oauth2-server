@@ -99,6 +99,17 @@ class WellKnownIntegrationTest {
     }
 
     @Test
+    fun `well-known should advertise private_key_jwt when client assertions are validated`() {
+        withMockOAuth2Server(OAuth2Config(clientAssertionKeys = emptyMap())) {
+            client.get(this.wellKnownUrl("default")).parse<Map<String, Any>>().asClue {
+                it["token_endpoint_auth_methods_supported"] shouldBe listOf("client_secret_basic", "client_secret_post", "private_key_jwt", "none")
+                it["token_endpoint_auth_signing_alg_values_supported"] shouldBe
+                    listOf("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
+            }
+        }
+    }
+
+    @Test
     fun `get to well-known url with IPv6 host header should not crash and reflect the proxy-aware issuer`() {
         withMockOAuth2Server {
             val port = this.wellKnownUrl("default").port
