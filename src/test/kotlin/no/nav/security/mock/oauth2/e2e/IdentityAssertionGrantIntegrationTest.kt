@@ -112,6 +112,7 @@ class IdentityAssertionGrantIntegrationTest {
                 "invalid_request" to exchange("authorization_details" to "[]"),
                 "invalid_request" to exchange("audience" to ""),
                 "invalid_target" to exchange("resource" to "not-absolute"),
+                "invalid_target" to exchange("resource" to "https://api.example/#fragment"),
             ).forEach { (error, response) -> response.shouldFailWith(error) }
         }
     }
@@ -182,6 +183,11 @@ class IdentityAssertionGrantIntegrationTest {
                 "another client" to idJag { claim("client_id", "other-client") },
                 "expired" to idJag { expirationTime(Date.from(Instant.now().minusSeconds(120))) },
                 "no jti" to idJag { jwtID(null) },
+                "no issuer" to idJag { issuer(null) },
+                "no subject" to idJag { subject(null) },
+                "no issue time" to idJag { issueTime(null) },
+                "no expiry" to idJag { expirationTime(null) },
+                "scope is not a string" to idJag { claim("scope", listOf("chat.read")) },
                 "bound to a key" to idJag { claim("cnf", mapOf("jkt" to "thumbprint")) },
                 "bad resource" to idJag { claim("resource", "relative") },
                 "authorization details" to idJag { claim("authorization_details", listOf(mapOf("type" to "payment"))) },
@@ -203,7 +209,12 @@ class IdentityAssertionGrantIntegrationTest {
             exchange.tokenType shouldBe "Bearer"
             exchange.issuedTokenType shouldBe "urn:ietf:params:oauth:token-type:access_token"
             redeem(idJag { audience("anything") }, "scope" to "admin").code shouldBe 200
-            client.get(wellKnownUrl("api")).parse<Map<String, Any>>()["authorization_grant_profiles_supported"] shouldBe null
+            val metadata = client.get(wellKnownUrl("api")).parse<Map<String, Any>>()
+            listOf(
+                "grant_types_supported",
+                "identity_chaining_requested_token_types_supported",
+                "authorization_grant_profiles_supported",
+            ).forEach { metadata.containsKey(it) shouldBe false }
         }
     }
 
