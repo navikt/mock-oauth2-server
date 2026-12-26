@@ -16,6 +16,7 @@ import com.nimbusds.oauth2.sdk.ResponseMode
 import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.ClientSecretBasic
+import com.nimbusds.oauth2.sdk.id.Issuer
 import com.nimbusds.oauth2.sdk.token.BearerTokenError
 import com.nimbusds.openid.connect.sdk.AuthenticationErrorResponse
 import com.nimbusds.openid.connect.sdk.OIDCError
@@ -111,7 +112,8 @@ private fun OAuth2HttpRequest.asValidAuthorizationRequest(): AuthorizationReques
     }
 }
 
-private fun AuthorizationRequest.loginRequired() = AuthenticationErrorResponse(redirectionURI, OIDCError.LOGIN_REQUIRED, state, impliedResponseMode())
+private fun AuthorizationRequest.loginRequired(issuer: Issuer?) =
+    AuthenticationErrorResponse(redirectionURI, OIDCError.LOGIN_REQUIRED, state, issuer, impliedResponseMode())
 
 class OAuth2HttpRequestHandler(
     private val config: OAuth2Config,
@@ -142,6 +144,8 @@ class OAuth2HttpRequestHandler(
                 RefreshTokenGrantHandler(config.tokenProvider, refreshTokenManager, config.rotateRefreshToken, ::pollTokenCallback),
             PASSWORD to PasswordGrantHandler(config.tokenProvider),
         )
+
+    private fun OAuth2HttpRequest.issuer(): Issuer? = if (config.authorizationResponseIssuer) Issuer(url.toIssuerUrl().toString()) else null
 
     private val exceptionHandler: ExceptionHandler = { request, error ->
         val msg = ErrorObject.removeIllegalChars(error.message.orEmpty())
@@ -195,7 +199,7 @@ class OAuth2HttpRequestHandler(
         if (responseMode !in SUPPORTED_RESPONSE_MODES) return null
         if (responseMode == ResponseMode.FORM_POST && !redirectUri.isHttp()) return null
         val state = authRequest?.state ?: parseException?.state
-        return authenticationError(AuthenticationErrorResponse(redirectUri, errorObject, state, responseMode))
+        return authenticationError(AuthenticationErrorResponse(redirectUri, errorObject, state, issuer(), responseMode))
     }
 
     private fun String.escapeLineBreaks(): String = replace("\r", "\\r").replace("\n", "\\n")
@@ -251,6 +255,7 @@ class OAuth2HttpRequestHandler(
             json(
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
+                    authorizationResponseIssParameterSupported = config.authorizationResponseIssuer.takeIf { enabled -> enabled },
                 ),
             )
         }
@@ -273,7 +278,7 @@ class OAuth2HttpRequestHandler(
                 } else {
                     val authRequest = it.asValidAuthorizationRequest()
                     val login: Login = loginRequestHandler.loginSubmit(it)
-                    authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
+                    authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login, it.issuer()))
                 }
             }
         }
@@ -285,7 +290,7 @@ class OAuth2HttpRequestHandler(
         val authRequest = request.asValidAuthorizationRequest()
         return when {
             config.interactiveLogin && authRequest.isPromptNone() -> {
-                authenticationError(authRequest.loginRequired())
+                authenticationError(authRequest.loginRequired(request.issuer()))
             }
 
             (config.interactiveLogin || authRequest.isLoginPrompt()) && request.isFormPostedAuthorizationRequest() -> {
@@ -297,7 +302,7 @@ class OAuth2HttpRequestHandler(
             }
 
             else -> {
-                authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(request.url.issuerId(), authRequest))
+                authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(request.url.issuerId(), authRequest, issuer = request.issuer()))
             }
         }
     }
