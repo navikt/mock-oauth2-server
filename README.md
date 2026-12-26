@@ -618,7 +618,7 @@ A JWT Bearer request whose `assertion` has that `typ` is refused unless the clie
 
 The discovery documents then list `grant_types_supported`, `identity_chaining_requested_token_types_supported` and `authorization_grant_profiles_supported`.
 
-Not supported: SAML and refresh token subject tokens, `authorization_details`, DPoP or mTLS bound ID-JAGs, fetching keys from a `jwks_uri`, and checking that the `resource` values belong to the resource authorization server. `actor_token` is ignored. The server's access tokens cannot be told apart from ID tokens, so one with the `client_id` as audience is accepted as a subject token.
+Not supported: SAML and refresh token subject tokens, `authorization_details`, DPoP or mTLS bound ID-JAGs, fetching keys from a `jwks_uri`, and checking that the `resource` values belong to the resource authorization server. `actor_token` is ignored. The subject token must be one of the last 10000 ID tokens the server issued since it started: its access tokens, and tokens from `issueToken` or `anyToken`, are refused.
 
 ### CORS
 

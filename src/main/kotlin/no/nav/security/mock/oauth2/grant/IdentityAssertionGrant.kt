@@ -153,7 +153,8 @@ internal class IdentityAssertionGrant(
         // any failure to parse or verify, whatever its type, means the subject token is not acceptable
         val claims =
             runCatching {
-                tokenProvider.verify(issuerUrl, token).takeIf { SignedJWT.parse(token).header.type == JOSEObjectType.JWT }
+                val jwt = SignedJWT.parse(token)
+                tokenProvider.verify(issuerUrl, token).takeIf { jwt.header.type == JOSEObjectType.JWT && tokenProvider.isIdToken(jwt) }
             }.getOrNull() ?: invalidRequest("subject_token is not a valid ID token from this issuer")
         if (claims.subject == null) invalidRequest("subject_token has no sub claim")
         if (clientId !in claims.audience) invalidRequest("subject_token was not issued to client_id '$clientId'")
