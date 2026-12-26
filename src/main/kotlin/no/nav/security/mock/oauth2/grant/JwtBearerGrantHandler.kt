@@ -14,6 +14,7 @@ import okhttp3.HttpUrl
 
 internal class JwtBearerGrantHandler(
     private val tokenProvider: OAuth2TokenProvider,
+    private val identityAssertionGrant: IdentityAssertionGrant? = null,
 ) : GrantHandler {
     override fun tokenResponse(
         request: OAuth2HttpRequest,
@@ -21,6 +22,10 @@ internal class JwtBearerGrantHandler(
         oAuth2TokenCallback: OAuth2TokenCallback,
     ): OAuth2TokenResponse {
         val tokenRequest = request.asNimbusTokenRequest()
+        val assertionGrant = tokenRequest.authorizationGrant as? JWTBearerGrant
+        if (assertionGrant != null && identityAssertionGrant?.isAssertion(assertionGrant.jwtAssertion) == true) {
+            return identityAssertionGrant.redeem(tokenRequest, issuerUrl, oAuth2TokenCallback)
+        }
         val receivedClaimsSet = tokenRequest.assertion()
         val accessToken =
             tokenProvider.exchangeAccessToken(

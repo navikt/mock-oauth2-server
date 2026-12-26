@@ -13,12 +13,16 @@ import okhttp3.HttpUrl
 
 internal class TokenExchangeGrantHandler(
     private val tokenProvider: OAuth2TokenProvider,
+    private val identityAssertionGrant: IdentityAssertionGrant? = null,
 ) : GrantHandler {
     override fun tokenResponse(
         request: OAuth2HttpRequest,
         issuerUrl: HttpUrl,
         oAuth2TokenCallback: OAuth2TokenCallback,
     ): OAuth2TokenResponse {
+        if (identityAssertionGrant?.isRequested(request) == true) {
+            return identityAssertionGrant.issue(request, issuerUrl, oAuth2TokenCallback)
+        }
         val tokenRequest = request.asTokenExchangeRequest()
         val receivedClaimsSet = tokenRequest.subjectToken().jwtClaimsSet
         val accessToken =

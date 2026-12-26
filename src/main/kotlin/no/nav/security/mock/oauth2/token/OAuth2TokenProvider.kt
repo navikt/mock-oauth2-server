@@ -44,6 +44,22 @@ class OAuth2TokenProvider
             systemTime: Instant? = null,
         ) : this(keyProvider, { systemTime })
 
+        // ID tokens and access tokens look alike, so the only way to tell them apart is to remember which is which
+        private val idTokenSignaturesOldestFirst = LinkedHashSet<String>()
+
+        internal fun isIdToken(token: SignedJWT): Boolean =
+            synchronized(idTokenSignaturesOldestFirst) { token.signature.toString() in idTokenSignaturesOldestFirst }
+
+        private fun SignedJWT.rememberAsIdToken() =
+            apply {
+                synchronized(idTokenSignaturesOldestFirst) {
+                    idTokenSignaturesOldestFirst.add(signature.toString())
+                    if (idTokenSignaturesOldestFirst.size > MAX_REMEMBERED_ID_TOKENS) {
+                        idTokenSignaturesOldestFirst.remove(idTokenSignaturesOldestFirst.first())
+                    }
+                }
+            }
+
         @JvmOverloads
         fun publicJwkSet(issuerId: String = "default"): JWKSet = JWKSet(keyProvider.signingKey(issuerId)).toPublicJWKSet()
 
@@ -71,6 +87,7 @@ class OAuth2TokenProvider
             authTime?.let { mapOf("auth_time" to it.epochSecond) }.orEmpty() + oAuth2TokenCallback.addClaims(tokenRequest),
             oAuth2TokenCallback.tokenExpiry(),
         ).sign(issuerUrl.issuerId(), oAuth2TokenCallback.typeHeader(tokenRequest))
+            .rememberAsIdToken()
 
         fun accessToken(
             tokenRequest: TokenRequest,
@@ -103,6 +120,25 @@ class OAuth2TokenProvider
                 .addClaims(oAuth2TokenCallback.addClaims(tokenRequest))
                 .build()
                 .sign(issuerUrl.issuerId(), oAuth2TokenCallback.typeHeader(tokenRequest))
+        }
+
+        internal fun identityAssertionGrant(
+            claims: Map<String, Any>,
+            issuerUrl: HttpUrl,
+            expiry: Long,
+            type: String,
+        ): SignedJWT {
+            val now = systemTime.orNow()
+            return JWTClaimsSet
+                .Builder()
+                .addClaims(claims)
+                .issuer(issuerUrl.toString())
+                .issueTime(Date.from(now))
+                .notBeforeTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(expiry)))
+                .jwtID(UUID.randomUUID().toString())
+                .build()
+                .sign(issuerUrl.issuerId(), type)
         }
 
         @JvmOverloads
@@ -217,5 +253,9 @@ class OAuth2TokenProvider
                         }
                 }
             return jwtProcessor.process(this, null)
+        }
+
+        private companion object {
+            const val MAX_REMEMBERED_ID_TOKENS = 10_000
         }
     }
