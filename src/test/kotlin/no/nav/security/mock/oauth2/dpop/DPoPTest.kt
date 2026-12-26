@@ -1,8 +1,13 @@
 package no.nav.security.mock.oauth2.dpop
 
+import com.nimbusds.jose.JOSEObjectType
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.crypto.ECDSASigner
 import com.nimbusds.jose.util.Base64URL
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.PlainJWT
+import com.nimbusds.jwt.SignedJWT
 import io.kotest.assertions.asClue
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
@@ -16,6 +21,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.util.Date
 
 internal class DPoPTest {
     private val key = dpopKey()
@@ -77,6 +83,41 @@ internal class DPoPTest {
                 rejected(proof).errorObject.code shouldBe "invalid_dpop_proof"
             }
         }
+    }
+
+    @Test
+    fun `should reject a proof without a public jwk or a required claim`() {
+        val claims =
+            JWTClaimsSet
+                .Builder()
+                .jwtID("1")
+                .claim("htm", "POST")
+                .claim("htu", url.toString())
+                .issueTime(Date())
+                .build()
+        val withoutHtm = JWTClaimsSet.Builder(claims).claim("htm", null).build()
+        val withoutHtu = JWTClaimsSet.Builder(claims).claim("htu", null).build()
+        val privateJwk = """{"alg":"ES256","typ":"dpop+jwt","jwk":${key.toJSONString()}}"""
+        val withPrivateKey = listOf(privateJwk, claims.toString()).joinToString(".") { Base64URL.encode(it).toString() } + ".c2ln"
+
+        mapOf(
+            "DPoP proof header is missing jwk" to signed(claims, jwk = false),
+            // already refused when the header is parsed
+            "DPoP proof is not a signed JWT" to withPrivateKey,
+            "DPoP proof is missing the htm claim" to signed(withoutHtm),
+            "DPoP proof is missing the htu claim" to signed(withoutHtu),
+        ).forEach { (description, proof) ->
+            description.asClue { rejected(proof).errorObject.description shouldBe description }
+        }
+    }
+
+    private fun signed(
+        claims: JWTClaimsSet,
+        jwk: Boolean = true,
+    ): String {
+        val header = JWSHeader.Builder(JWSAlgorithm.ES256).type(JOSEObjectType("dpop+jwt"))
+        if (jwk) header.jwk(key.toPublicJWK())
+        return SignedJWT(header.build(), claims).apply { sign(ECDSASigner(key)) }.serialize()
     }
 
     @Test
