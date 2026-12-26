@@ -12,6 +12,7 @@ import com.nimbusds.openid.connect.sdk.AuthenticationSuccessResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.OAuth2Exception
+import no.nav.security.mock.oauth2.dpop.DPoP
 import no.nav.security.mock.oauth2.extensions.authorizationCode
 import no.nav.security.mock.oauth2.extensions.clientIdAsString
 import no.nav.security.mock.oauth2.extensions.expiresIn
@@ -50,6 +51,7 @@ internal class AuthorizationCodeHandler(
     private val enqueuedCallbackSupplier: ((issuerId: String) -> OAuth2TokenCallback?)? = null,
     private val codesOldestFirst: LinkedHashMap<AuthorizationCode, IssuedAuthorizationCode> = LinkedHashMap(),
     private val codeLimit: Int? = OAuth2Config.DEFAULT_AUTHORIZATION_CODE_LIMIT,
+    private val dpop: DPoP? = null,
 ) : GrantHandler {
     private var lastPurge: Instant = Instant.MIN
 
@@ -115,6 +117,8 @@ internal class AuthorizationCodeHandler(
 
         verifyClientAndRedirectUri(authorizationRequest, tokenRequest)
         authorizationRequest.verifyPkce(tokenRequest)
+        val proofKey = dpop?.proofKey(request)
+        if (dpop != null) authorizationRequest.verifyDpopKey(proofKey)
 
         val scope = tokenRequest.scope?.toString()
         val nonce = oidcRequest?.nonce?.value
@@ -135,6 +139,8 @@ internal class AuthorizationCodeHandler(
                     authorizationRequest.scope ?: Scope(),
                     issuedFromCode = code,
                     openIdRequested = oidcRequest != null,
+                    // only public clients get key-bound refresh tokens, RFC 9449 section 5
+                    dpopKey = proofKey?.takeIf { tokenRequest.clientAuthentication == null },
                 ),
                 nonce,
             )
@@ -171,6 +177,13 @@ internal class AuthorizationCodeHandler(
             if (grant.redirectionURI?.toString() != originalRedirectUri.toString()) {
                 invalidGrant("redirect_uri does not match the authorization request")
             }
+        }
+    }
+
+    private fun AuthorizationRequest.verifyDpopKey(proofKey: String?) {
+        val expected = dPoPJWKThumbprintConfirmation?.value?.toString() ?: return
+        if (expected != proofKey) {
+            invalidGrant("authorization code is bound to a DPoP key that was not proven")
         }
     }
 

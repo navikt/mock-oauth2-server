@@ -3,6 +3,7 @@ package no.nav.security.mock.oauth2.grant
 import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.oauth2.sdk.TokenRequest
 import com.nimbusds.oauth2.sdk.tokenexchange.TokenExchangeGrant
+import no.nav.security.mock.oauth2.dpop.withoutKeyBinding
 import no.nav.security.mock.oauth2.extensions.expiresIn
 import no.nav.security.mock.oauth2.http.OAuth2HttpRequest
 import no.nav.security.mock.oauth2.http.OAuth2TokenResponse
@@ -13,6 +14,7 @@ import okhttp3.HttpUrl
 
 internal class TokenExchangeGrantHandler(
     private val tokenProvider: OAuth2TokenProvider,
+    private val dropInheritedKeyBinding: Boolean = false,
 ) : GrantHandler {
     override fun tokenResponse(
         request: OAuth2HttpRequest,
@@ -25,7 +27,7 @@ internal class TokenExchangeGrantHandler(
             tokenProvider.exchangeAccessToken(
                 tokenRequest,
                 issuerUrl,
-                receivedClaimsSet,
+                if (dropInheritedKeyBinding) receivedClaimsSet.withoutKeyBinding() else receivedClaimsSet,
                 oAuth2TokenCallback,
             )
         return OAuth2TokenResponse(

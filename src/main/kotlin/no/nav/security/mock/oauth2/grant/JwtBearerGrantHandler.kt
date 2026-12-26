@@ -5,6 +5,7 @@ import com.nimbusds.oauth2.sdk.JWTBearerGrant
 import com.nimbusds.oauth2.sdk.OAuth2Error
 import com.nimbusds.oauth2.sdk.TokenRequest
 import no.nav.security.mock.oauth2.OAuth2Exception
+import no.nav.security.mock.oauth2.dpop.withoutKeyBinding
 import no.nav.security.mock.oauth2.extensions.expiresIn
 import no.nav.security.mock.oauth2.http.OAuth2HttpRequest
 import no.nav.security.mock.oauth2.http.OAuth2TokenResponse
@@ -14,6 +15,7 @@ import okhttp3.HttpUrl
 
 internal class JwtBearerGrantHandler(
     private val tokenProvider: OAuth2TokenProvider,
+    private val dropInheritedKeyBinding: Boolean = false,
 ) : GrantHandler {
     override fun tokenResponse(
         request: OAuth2HttpRequest,
@@ -26,7 +28,7 @@ internal class JwtBearerGrantHandler(
             tokenProvider.exchangeAccessToken(
                 tokenRequest,
                 issuerUrl,
-                receivedClaimsSet,
+                if (dropInheritedKeyBinding) receivedClaimsSet.withoutKeyBinding() else receivedClaimsSet,
                 oAuth2TokenCallback,
             )
         return OAuth2TokenResponse(
