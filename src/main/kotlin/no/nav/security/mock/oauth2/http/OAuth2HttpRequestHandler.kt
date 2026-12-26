@@ -30,6 +30,7 @@ import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.END_SESSION
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.JWKS
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.OAUTH2_WELL_KNOWN
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.OIDC_WELL_KNOWN
+import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.PUSHED_AUTHORIZATION_REQUEST
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.REVOKE
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.TOKEN
 import no.nav.security.mock.oauth2.extensions.SUPPORTED_RESPONSE_MODES
@@ -42,7 +43,9 @@ import no.nav.security.mock.oauth2.extensions.requireAbsoluteRedirectUri
 import no.nav.security.mock.oauth2.extensions.requireSupportedCodeChallengeMethod
 import no.nav.security.mock.oauth2.extensions.requireSupportedResponseMode
 import no.nav.security.mock.oauth2.extensions.requireSupportedResponseType
+import no.nav.security.mock.oauth2.extensions.toAuthorizationEndpointUrl
 import no.nav.security.mock.oauth2.extensions.toIssuerUrl
+import no.nav.security.mock.oauth2.extensions.toPushedAuthorizationRequestUrl
 import no.nav.security.mock.oauth2.extensions.urlDecode
 import no.nav.security.mock.oauth2.grant.AuthorizationCodeHandler
 import no.nav.security.mock.oauth2.grant.ClientCredentialsGrantHandler
@@ -56,9 +59,11 @@ import no.nav.security.mock.oauth2.grant.TokenExchangeGrantHandler
 import no.nav.security.mock.oauth2.introspect.introspect
 import no.nav.security.mock.oauth2.invalidClient
 import no.nav.security.mock.oauth2.invalidRequest
+import no.nav.security.mock.oauth2.invalidRequestUri
 import no.nav.security.mock.oauth2.login.Login
 import no.nav.security.mock.oauth2.login.LoginRequestHandler
 import no.nav.security.mock.oauth2.missingParameter
+import no.nav.security.mock.oauth2.par.PushedAuthorizationRequestStore
 import no.nav.security.mock.oauth2.requestNotSupported
 import no.nav.security.mock.oauth2.requestUriNotSupported
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
@@ -76,6 +81,8 @@ import java.util.concurrent.LinkedBlockingQueue
 private val log = KotlinLogging.logger {}
 
 private val grantsThatTakeEnqueuedCallbackAfterValidation = setOf(AUTHORIZATION_CODE, REFRESH_TOKEN)
+
+private val clientAuthenticationParameters = listOf("client_secret", "client_assertion", "client_assertion_type")
 
 private fun URI.isHttp() = scheme?.lowercase() in setOf("http", "https")
 
@@ -123,6 +130,11 @@ class OAuth2HttpRequestHandler(
         RefreshTokenManager(
             expiryAfterLastUse = config.refreshTokenExpiry.takeIf { it != 0L }?.let(Duration::ofSeconds),
             limit = config.refreshTokenLimit.takeIf { it != 0 },
+            now = config.tokenProvider::now,
+        )
+    private val pushedAuthorizationRequestStore =
+        PushedAuthorizationRequestStore(
+            lifetime = Duration.ofSeconds(config.pushedAuthorizationRequestExpiry),
             now = config.tokenProvider::now,
         )
 
@@ -181,11 +193,13 @@ class OAuth2HttpRequestHandler(
             OAuth2Error.TEMPORARILY_UNAVAILABLE,
             OAuth2Error.REQUEST_NOT_SUPPORTED,
             OAuth2Error.REQUEST_URI_NOT_SUPPORTED,
+            OAuth2Error.INVALID_REQUEST_URI,
         ).map { it.code }
 
     private fun OAuth2HttpRequest.authorizationErrorResponse(errorObject: ErrorObject): OAuth2HttpResponse? {
         if (!url.isAuthorizationEndpointUrl() || errorObject.code !in authorizationErrorCodes) return null
-        val parseResult = runCatching { asAuthorizationRequest() }
+        val effectiveRequest = runCatching { withPushedParameters() }.getOrDefault(this)
+        val parseResult = runCatching { effectiveRequest.asAuthorizationRequest() }
         val authRequest = parseResult.getOrNull()
         val parseException = parseResult.exceptionOrNull() as? ParseException
         (authRequest?.clientID ?: parseException?.clientID) ?: return null
@@ -233,6 +247,7 @@ class OAuth2HttpRequestHandler(
             jwks()
             authorization()
             token()
+            pushedAuthorizationRequest()
             endSession()
             revocation(refreshTokenManager)
             userInfo(config.tokenProvider)
@@ -251,6 +266,11 @@ class OAuth2HttpRequestHandler(
             json(
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
+                    pushedAuthorizationRequestEndpoint =
+                        it.url
+                            .toPushedAuthorizationRequestUrl()
+                            .toString()
+                            .takeIf { config.pushedAuthorizationRequests },
                 ),
             )
         }
@@ -271,8 +291,9 @@ class OAuth2HttpRequestHandler(
                 if (it.isFormPostedAuthorizationRequest()) {
                     authorize(it, authorizationCodeHandler)
                 } else {
-                    val authRequest = it.asValidAuthorizationRequest()
+                    val authRequest = it.withPushedParameters().asValidAuthorizationRequest()
                     val login: Login = loginRequestHandler.loginSubmit(it)
+                    it.consumeRequestUri()
                     authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
                 }
             }
@@ -282,9 +303,10 @@ class OAuth2HttpRequestHandler(
         request: OAuth2HttpRequest,
         authorizationCodeHandler: AuthorizationCodeHandler,
     ): OAuth2HttpResponse {
-        val authRequest = request.asValidAuthorizationRequest()
+        val authRequest = request.withPushedParameters().asValidAuthorizationRequest()
         return when {
             config.interactiveLogin && authRequest.isPromptNone() -> {
+                request.consumeRequestUri()
                 authenticationError(authRequest.loginRequired())
             }
 
@@ -297,9 +319,72 @@ class OAuth2HttpRequestHandler(
             }
 
             else -> {
+                request.consumeRequestUri()
                 authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(request.url.issuerId(), authRequest))
             }
         }
+    }
+
+    private fun Route.Builder.pushedAuthorizationRequest() =
+        apply {
+            if (config.pushedAuthorizationRequests) {
+                post(PUSHED_AUTHORIZATION_REQUEST) {
+                    log.debug { "handle pushed authorization request on url=${it.url}" }
+                    val clientId = it.identifiedClientIdOrFail()
+                    val pushed = it.pushedParameters(clientId)
+                    val requestUri = pushedAuthorizationRequestStore.push(pushed, clientId, it.url.issuerId())
+                    json(PushedAuthorizationResponse(requestUri, pushedAuthorizationRequestStore.lifetime.seconds))
+                        .copy(status = 201)
+                        .withNoStore()
+                }
+            }
+        }
+
+    private fun OAuth2HttpRequest.pushedParameters(clientId: String): String {
+        if (!formParameters.get("request_uri").isNullOrBlank()) invalidRequest("request_uri must not be pushed")
+        val authorizationUrl =
+            url
+                .toAuthorizationEndpointUrl()
+                .newBuilder()
+                .encodedQuery(body.orEmpty())
+                .apply { clientAuthenticationParameters.forEach { removeAllQueryParameters(it) } }
+                .build()
+        if (authorizationUrl.queryParameter("client_id").let { it != null && it != clientId }) {
+            invalidRequest("client_id does not match the authenticated client")
+        }
+        copy(method = "GET", originalUrl = authorizationUrl, body = null).asValidAuthorizationRequest()
+        return authorizationUrl.encodedQuery.orEmpty()
+    }
+
+    private fun OAuth2HttpRequest.pushedRequestUri(): String? =
+        authorizationRequestUrl()
+            .queryParameter("request_uri")
+            ?.takeIf { config.pushedAuthorizationRequests && it.startsWith(PushedAuthorizationRequestStore.REQUEST_URI_PREFIX) }
+
+    /**
+     * Replaces every parameter of an authorization request that refers to a pushed request with the pushed ones.
+     */
+    private fun OAuth2HttpRequest.withPushedParameters(): OAuth2HttpRequest {
+        val requestUri = pushedRequestUri() ?: return this
+        val parameters = authorizationRequestUrl()
+        val clientId = parameters.queryParameter("client_id") ?: missingParameter("client_id")
+        if (!parameters.queryParameter("request").isNullOrBlank()) invalidRequest("request and request_uri cannot be combined")
+        val pushed =
+            pushedAuthorizationRequestStore
+                .find(requestUri)
+                ?.takeIf { it.clientId == clientId && it.issuerId == url.issuerId() }
+                ?: invalidRequestUri()
+        val pushedUrl =
+            originalUrl
+                .newBuilder()
+                .encodedQuery(pushed.encodedParameters)
+                .build()
+        return copy(method = "GET", originalUrl = pushedUrl, body = null)
+    }
+
+    private fun OAuth2HttpRequest.consumeRequestUri() {
+        val requestUri = pushedRequestUri() ?: return
+        pushedAuthorizationRequestStore.consume(requestUri) ?: invalidRequestUri()
     }
 
     private fun Route.Builder.endSession() =
