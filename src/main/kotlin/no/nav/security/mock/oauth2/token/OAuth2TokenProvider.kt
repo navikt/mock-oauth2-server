@@ -105,6 +105,25 @@ class OAuth2TokenProvider
                 .sign(issuerUrl.issuerId(), oAuth2TokenCallback.typeHeader(tokenRequest))
         }
 
+        internal fun identityAssertionGrant(
+            claims: Map<String, Any>,
+            issuerUrl: HttpUrl,
+            expiry: Long,
+            type: String,
+        ): SignedJWT {
+            val now = systemTime.orNow()
+            return JWTClaimsSet
+                .Builder()
+                .addClaims(claims)
+                .issuer(issuerUrl.toString())
+                .issueTime(Date.from(now))
+                .notBeforeTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(expiry)))
+                .jwtID(UUID.randomUUID().toString())
+                .build()
+                .sign(issuerUrl.issuerId(), type)
+        }
+
         @JvmOverloads
         fun jwt(
             claims: Map<String, Any>,

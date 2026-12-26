@@ -94,6 +94,7 @@ It supports multi-issuer setups, all major OAuth2 grant types, token customizati
 - OAuth2 Client Credentials Grant
 - OAuth2 JWT Bearer Grant (On-Behalf-Of flow)
 - OAuth2 Token Exchange Grant
+- [Identity Assertion JWT Authorization Grant](#identity-assertion-jwt-authorization-grant-id-jag) (ID-JAG), when `identityAssertionGrant` is set
 - OAuth2 Refresh Token Grant
 - OAuth2 Resource Owner Password Credentials Grant
   - avoid it if you can: [RFC 9700](https://datatracker.ietf.org/doc/html/rfc9700#section-2.4) says it "MUST NOT be used", and OAuth 2.1 removes it
@@ -575,6 +576,50 @@ Bring your own:
 
 A ready to use Docker Compose setup with SSL is available at [`docker-compose-ssl.yaml`](docker-compose-ssl.yaml) in the root of this repository.
 
+### Identity Assertion JWT Authorization Grant (ID-JAG)
+
+Set `identityAssertionGrant` to test cross-application access as described in [draft-ietf-oauth-identity-assertion-authz-grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/) (version 06). One issuer of the server can play the identity provider and another the resource authorization server:
+
+```json
+{ "identityAssertionGrant": {} }
+```
+
+First exchange an ID token from `/idp` for an ID-JAG, naming the issuer identifier of the resource authorization server as the `audience`:
+
+```http
+POST /idp/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&requested_token_type=urn:ietf:params:oauth:token-type:id-jag
+&subject_token_type=urn:ietf:params:oauth:token-type:id_token
+&subject_token={ID token}
+&audience=http://localhost:8080/api
+&resource=https://api.example/
+&scope=chat.read
+&client_id=my-client&client_secret=secret
+```
+
+Then redeem it there:
+
+```http
+POST /api/token
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+&assertion={ID-JAG}
+&client_id=my-client&client_secret=secret
+```
+
+The exchange is refused unless the client authenticates (`invalid_client`), the subject token is an unexpired ID token of this issuer whose `aud` contains the `client_id` (`invalid_request`), there is exactly one `audience` (`invalid_request`) and every `resource` is an absolute URI (`invalid_target`). The ID-JAG has `typ` `oauth-id-jag+jwt`, lasts at most 300 seconds, and takes `sub`, `auth_time`, `acr`, `amr`, `email` and `tenant` from the ID token. Claims from a token callback override these and `client_id`, which is how you map the client or subject to the identifiers the resource authorization server knows.
+
+A JWT Bearer request whose `assertion` has that `typ` is refused unless the client authenticates (`invalid_client`), the signature verifies against a trusted issuer, `aud` is this issuer alone, `client_id` is the authenticated client, and `sub`, `jti`, `iat` and an unexpired `exp` are present (`invalid_grant`). An issuer does not redeem its own ID-JAGs, so the identity provider and the resource authorization server must be two issuers. An unsigned assertion is refused with `invalid_request`. A requested `scope` must be within the one in the ID-JAG (`invalid_scope`). The access token is audience-restricted to the `resource` values, if any. No refresh token is issued, and an ID-JAG can be redeemed again until it expires. Other assertions are handled as before.
+
+| Setting | Description |
+|---|---|
+| `trustedIssuers` | Public keys, as JWK sets, of identity providers outside this server, per issuer identifier. Issuers with the same scheme, host and port as the request are always trusted. |
+| `allowedAudiences` | The audiences an ID-JAG can be requested for. Others are refused with `invalid_target`. Any audience is allowed when not set. |
+
+The discovery documents then list `grant_types_supported`, `identity_chaining_requested_token_types_supported` and `authorization_grant_profiles_supported`.
+
+Not supported: SAML and refresh token subject tokens, `authorization_details`, DPoP or mTLS bound ID-JAGs, fetching keys from a `jwks_uri`, and checking that the `resource` values belong to the resource authorization server. `actor_token` is ignored. The server's access tokens cannot be told apart from ID tokens, so one with the `client_id` as audience is accepted as a subject token.
+
 ### CORS
 
 The server automatically adds CORS headers to every response when an `Origin` header is present. No configuration is required.
@@ -627,6 +672,7 @@ When neither `JSON_CONFIG` nor `JSON_CONFIG_PATH` is set, the server looks for a
 | `refreshTokenExpiry` | Seconds a refresh token stays valid after it was issued or last used in a successful refresh, measured on the token provider's clock. A rotated token gets a full lifetime of its own. Default `86400` (24 hours); `0` disables expiry. Negative values are rejected. |
 | `refreshTokenLimit`  | Maximum number of refresh tokens kept in memory. Once exceeded, the least recently used is dropped and refreshing with it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept token takes about 1.1 KB of heap. |
 | `authorizationCodeLimit` | Maximum number of unredeemed authorization codes kept in memory. Once exceeded, the oldest is dropped and redeeming it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept code takes about 2.5 KB of heap. |
+| `identityAssertionGrant` | When set, the server issues and redeems ID-JAGs, see [Identity Assertion JWT Authorization Grant](#identity-assertion-jwt-authorization-grant-id-jag). Takes the optional `trustedIssuers` and `allowedAudiences`. Not set by default. |
 | `httpServer`         | The HTTP server implementation to use: `NettyWrapper` (default) or `MockWebServerWrapper`, which keeps every request in memory for `takeRequest()`. Can also be a JSON object with HTTPS enabled, for either type: `{"type": "NettyWrapper", "ssl": {...}}`. In a JVM test, `OAuth2Config` defaults to `MockWebServerWrapper`. |
 | `tokenCallbacks`     | A list of [`RequestMappingTokenCallback`](src/main/kotlin/no/nav/security/mock/oauth2/token/OAuth2TokenCallback.kt) objects that define which claims to return based on request parameters.                                                                                       |
 
@@ -718,13 +764,13 @@ The mock rejects invalid requests like a real authorization server, so your test
 | Endpoint | Checks like a real server | Does not check |
 |---|---|---|
 | Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
-| Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
+| Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants (except for ID-JAG when `identityAssertionGrant` is set), the username and password in the password grant |
 | UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
 | Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
 | Revoke | that the client is identified, and that a refresh token belongs to that client | client credentials; access tokens stay valid until they expire |
 | End session | — | whether `post_logout_redirect_uri` is registered, `id_token_hint` |
 
-Validate the `assertion` and `subject_token` in your own application: a real server must check their signature, `exp` and `aud` ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), but the mock accepts a token from any issuer, or an expired one.
+Validate the `assertion` and `subject_token` in your own application: a real server must check their signature, `exp` and `aud` ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), but the mock accepts a token from any issuer, or an expired one. The exception is [ID-JAG](#identity-assertion-jwt-authorization-grant-id-jag): when `identityAssertionGrant` is set, the ID token and the ID-JAG are verified.
 
 ### Server URL methods (Kotlin/Java API)
 
