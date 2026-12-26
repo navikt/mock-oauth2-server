@@ -148,6 +148,14 @@ class ClientAssertionValidatorTest {
     }
 
     @Test
+    fun `refuses a repeated client_assertion or one that is not a JWT`() {
+        val assertion = "client_assertion" to assertion()
+
+        shouldBeRefused(request(assertion, assertion, "client_assertion_type" to ClientAssertionType.JWT_BEARER), "exactly one client_assertion")
+        shouldBeRefused("garbage", "not a signed JWT")
+    }
+
+    @Test
     fun `refuses a second client authentication method`() {
         val assertion = "client_assertion" to assertion()
         val type = "client_assertion_type" to ClientAssertionType.JWT_BEARER
