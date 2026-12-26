@@ -2,6 +2,8 @@ package no.nav.security.mock.oauth2.http
 
 import io.kotest.assertions.asClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.AUTHORIZATION
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.DEBUGGER
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.stream.Stream
 
 internal class OAuth2HttpRequestHandlerTest {
@@ -63,7 +66,80 @@ internal class OAuth2HttpRequestHandlerTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["", "&prompt=none"])
+    fun `authorization response redirect should identify the issuer`(extraParams: String) {
+        val server = OAuth2HttpRequestHandler(OAuth2Config(interactiveLogin = extraParams.isNotEmpty(), authorizationResponseIssuer = true)).authorizationServer
+        val url = "http://localhost/issuer1$AUTHORIZATION_WITH_PARAMS$extraParams".toHttpUrl()
+
+        server.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            val location = checkNotNull(it.headers["Location"]).toHttpUrl()
+            location.queryParameter("iss") shouldBe "http://localhost/issuer1"
+        }
+    }
+
+    @Test
+    fun `form_post authorization response should identify the issuer`() {
+        val url = "http://localhost/issuer1$AUTHORIZATION_WITH_PARAMS&response_mode=form_post".toHttpUrl()
+
+        issuerServer.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            it.body shouldContain """name="iss" value="http://localhost/issuer1""""
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["query", "form_post"])
+    fun `authorization error response should identify the issuer`(responseMode: String) {
+        val url = "http://localhost/issuer1$AUTHORIZATION_WITH_PARAMS&response_mode=$responseMode&request=unsupported".toHttpUrl()
+
+        issuerServer.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            if (responseMode == "form_post") {
+                it.body shouldContain """name="iss" value="http://localhost/issuer1""""
+            } else {
+                checkNotNull(it.headers["Location"]).toHttpUrl().queryParameter("iss") shouldBe "http://localhost/issuer1"
+            }
+        }
+    }
+
+    @Test
+    fun `login submit response should identify the issuer`() {
+        val url = "http://localhost/issuer1$AUTHORIZATION_WITH_PARAMS".toHttpUrl()
+        val headers = Headers.headersOf("Content-Type", "application/x-www-form-urlencoded")
+
+        issuerServer.invoke(OAuth2HttpRequest(headers, "POST", url, "username=foo")).asClue {
+            checkNotNull(it.headers["Location"]).toHttpUrl().queryParameter("iss") shouldBe "http://localhost/issuer1"
+        }
+    }
+
+    @Test
+    fun `discovery document should announce the issuer in authorization responses`() {
+        val url = "http://localhost/issuer1$OIDC_WELL_KNOWN".toHttpUrl()
+
+        issuerServer.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            it.body shouldContain "\"authorization_response_iss_parameter_supported\" : true"
+        }
+    }
+
+    @Test
+    fun `authorization responses should not identify the issuer unless configured`() {
+        val url = "http://localhost/issuer1$AUTHORIZATION_WITH_PARAMS".toHttpUrl()
+
+        authServer.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            checkNotNull(it.headers["Location"]).toHttpUrl().queryParameter("iss") shouldBe null
+        }
+    }
+
+    @Test
+    fun `discovery document should not announce the issuer in authorization responses unless configured`() {
+        val url = "http://localhost/issuer1$OIDC_WELL_KNOWN".toHttpUrl()
+
+        authServer.invoke(OAuth2HttpRequest(Headers.headersOf(), "GET", url)).asClue {
+            it.body shouldNotContain "authorization_response_iss_parameter_supported"
+        }
+    }
+
     companion object {
+        private val issuerServer = OAuth2HttpRequestHandler(OAuth2Config(authorizationResponseIssuer = true)).authorizationServer
         private val tokenProvider = OAuth2TokenProvider()
         private val authServer = OAuth2HttpRequestHandler(OAuth2Config(tokenProvider = tokenProvider)).authorizationServer
         private const val AUTHORIZATION_WITH_PARAMS = "$AUTHORIZATION?client_id=client&response_type=code&redirect_uri=http://foo&scope=openid"

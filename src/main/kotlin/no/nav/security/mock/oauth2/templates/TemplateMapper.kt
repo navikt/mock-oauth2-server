@@ -83,6 +83,7 @@ class TemplateMapper(
         redirectUri: String,
         code: String,
         state: String?,
+        issuer: String? = null,
     ): String =
         asString(
             HtmlContent(
@@ -91,6 +92,7 @@ class TemplateMapper(
                     "redirect_uri" to redirectUri,
                     "code" to code,
                     "state" to state,
+                    "iss" to issuer,
                 ),
             ),
         )
