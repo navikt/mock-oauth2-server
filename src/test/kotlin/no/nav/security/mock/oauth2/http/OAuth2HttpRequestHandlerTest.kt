@@ -1,5 +1,6 @@
 package no.nav.security.mock.oauth2.http
 
+import com.nimbusds.jose.jwk.JWKSet
 import io.kotest.assertions.asClue
 import io.kotest.matchers.shouldBe
 import no.nav.security.mock.oauth2.OAuth2Config
@@ -12,6 +13,9 @@ import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.OIDC_WELL_KNOWN
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.REVOKE
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.TOKEN
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.USER_INFO
+import no.nav.security.mock.oauth2.testutils.ClientAssertionType
+import no.nav.security.mock.oauth2.testutils.clientAssertion
+import no.nav.security.mock.oauth2.testutils.generateRsaKey
 import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -62,6 +66,34 @@ internal class OAuth2HttpRequestHandlerTest {
             it.body shouldBe null
         }
     }
+
+    @Test
+    fun `an unverified client assertion is only refused when keys are registered`() {
+        val key = generateRsaKey()
+        val config = OAuth2Config(clientAssertionKeys = mapOf("client" to JWKSet(key.toPublicJWK())))
+        val strictServer = OAuth2HttpRequestHandler(config).authorizationServer
+        val forged = clientAssertion("client", "http://localhost/issuer1", generateRsaKey()).serialize()
+        val signed = clientAssertion("client", "http://localhost/issuer1", key).serialize()
+
+        listOf(TOKEN to "grant_type=client_credentials", REVOKE to "token=token").forEach { (path, parameters) ->
+            path.asClue {
+                authServer.invoke(assertionRequest(path, parameters, forged)).status shouldBe 200
+                strictServer.invoke(assertionRequest(path, parameters, forged)).status shouldBe 401
+            }
+        }
+        strictServer.invoke(assertionRequest(TOKEN, "grant_type=client_credentials", signed)).status shouldBe 200
+    }
+
+    private fun assertionRequest(
+        path: String,
+        parameters: String,
+        assertion: String,
+    ) = OAuth2HttpRequest(
+        Headers.headersOf("Content-Type", "application/x-www-form-urlencoded"),
+        "POST",
+        "http://localhost/issuer1$path".toHttpUrl(),
+        "$parameters&client_assertion_type=${ClientAssertionType.JWT_BEARER}&client_assertion=$assertion",
+    )
 
     companion object {
         private val tokenProvider = OAuth2TokenProvider()
