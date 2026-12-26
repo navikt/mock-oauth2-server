@@ -61,6 +61,7 @@ import no.nav.security.mock.oauth2.login.LoginRequestHandler
 import no.nav.security.mock.oauth2.missingParameter
 import no.nav.security.mock.oauth2.requestNotSupported
 import no.nav.security.mock.oauth2.requestUriNotSupported
+import no.nav.security.mock.oauth2.requestobject.RequestObjectVerifier
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
 import no.nav.security.mock.oauth2.unsupportedGrantType
@@ -125,6 +126,10 @@ class OAuth2HttpRequestHandler(
             limit = config.refreshTokenLimit.takeIf { it != 0 },
             now = config.tokenProvider::now,
         )
+    private val requestObjectVerifier =
+        config.requestObjectKeys
+            .takeIf { it.isNotEmpty() }
+            ?.let { RequestObjectVerifier(it, config.tokenProvider::now) }
 
     private val grantHandlers: Map<GrantType, GrantHandler> =
         mapOf(
@@ -181,11 +186,13 @@ class OAuth2HttpRequestHandler(
             OAuth2Error.TEMPORARILY_UNAVAILABLE,
             OAuth2Error.REQUEST_NOT_SUPPORTED,
             OAuth2Error.REQUEST_URI_NOT_SUPPORTED,
+            OAuth2Error.INVALID_REQUEST_OBJECT,
         ).map { it.code }
 
     private fun OAuth2HttpRequest.authorizationErrorResponse(errorObject: ErrorObject): OAuth2HttpResponse? {
         if (!url.isAuthorizationEndpointUrl() || errorObject.code !in authorizationErrorCodes) return null
-        val parseResult = runCatching { asAuthorizationRequest() }
+        val effectiveRequest = runCatching { withRequestObjectParameters() }.getOrDefault(this)
+        val parseResult = runCatching { effectiveRequest.asAuthorizationRequest() }
         val authRequest = parseResult.getOrNull()
         val parseException = parseResult.exceptionOrNull() as? ParseException
         (authRequest?.clientID ?: parseException?.clientID) ?: return null
@@ -251,6 +258,9 @@ class OAuth2HttpRequestHandler(
             json(
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
+                    requestParameterSupported = requestObjectVerifier?.let { true },
+                    requestObjectSigningAlgValuesSupported =
+                        requestObjectVerifier?.let { RequestObjectVerifier.SIGNING_ALGORITHMS.map { algorithm -> algorithm.name } },
                 ),
             )
         }
@@ -271,7 +281,7 @@ class OAuth2HttpRequestHandler(
                 if (it.isFormPostedAuthorizationRequest()) {
                     authorize(it, authorizationCodeHandler)
                 } else {
-                    val authRequest = it.asValidAuthorizationRequest()
+                    val authRequest = it.withRequestObjectParameters().asValidAuthorizationRequest()
                     val login: Login = loginRequestHandler.loginSubmit(it)
                     authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
                 }
@@ -282,7 +292,7 @@ class OAuth2HttpRequestHandler(
         request: OAuth2HttpRequest,
         authorizationCodeHandler: AuthorizationCodeHandler,
     ): OAuth2HttpResponse {
-        val authRequest = request.asValidAuthorizationRequest()
+        val authRequest = request.withRequestObjectParameters().asValidAuthorizationRequest()
         return when {
             config.interactiveLogin && authRequest.isPromptNone() -> {
                 authenticationError(authRequest.loginRequired())
@@ -300,6 +310,27 @@ class OAuth2HttpRequestHandler(
                 authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(request.url.issuerId(), authRequest))
             }
         }
+    }
+
+    /**
+     * Replaces every parameter of an authorization request that has a request object with the ones signed by the client.
+     */
+    private fun OAuth2HttpRequest.withRequestObjectParameters(): OAuth2HttpRequest {
+        val verifier = requestObjectVerifier ?: return this
+        val parameters = authorizationRequestUrl()
+        val requestObject = parameters.queryParameter("request")?.takeIf { it.isNotBlank() } ?: return this
+        if (!parameters.queryParameter("request_uri").isNullOrBlank()) requestUriNotSupported()
+        val clientId = parameters.queryParameter("client_id") ?: missingParameter("client_id")
+        val signedUrl =
+            originalUrl
+                .newBuilder()
+                .query(null)
+                .apply {
+                    verifier
+                        .parameters(requestObject, clientId, url.toIssuerUrl().toString())
+                        .forEach { (name, values) -> values.forEach { addQueryParameter(name, it) } }
+                }.build()
+        return copy(method = "GET", originalUrl = signedUrl, body = null)
     }
 
     private fun Route.Builder.endSession() =

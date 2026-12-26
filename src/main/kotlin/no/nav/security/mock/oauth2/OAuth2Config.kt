@@ -2,6 +2,7 @@ package no.nav.security.mock.oauth2
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.jwk.JWK
+import com.nimbusds.jose.jwk.JWKSet
 import no.nav.security.mock.oauth2.http.MockWebServerWrapper
 import no.nav.security.mock.oauth2.http.NettyWrapper
 import no.nav.security.mock.oauth2.http.OAuth2HttpServer
@@ -37,12 +38,24 @@ data class OAuth2Config
         val refreshTokenExpiry: Long = DEFAULT_REFRESH_TOKEN_EXPIRY,
         val refreshTokenLimit: Int = DEFAULT_REFRESH_TOKEN_LIMIT,
         val authorizationCodeLimit: Int = DEFAULT_AUTHORIZATION_CODE_LIMIT,
+        @JsonDeserialize(contentUsing = JWKSetDeserializer::class)
+        val requestObjectKeys: Map<String, JWKSet> = emptyMap(),
     ) {
         init {
             require(refreshTokenExpiry >= 0) { "refreshTokenExpiry must be 0 (no expiry) or a number of seconds, was $refreshTokenExpiry" }
             require(refreshTokenLimit >= 0) { "refreshTokenLimit must be 0 (no limit) or a positive number, was $refreshTokenLimit" }
             require(authorizationCodeLimit >= 0) {
                 "authorizationCodeLimit must be 0 (no limit) or a positive number, was $authorizationCodeLimit"
+            }
+        }
+
+        internal class JWKSetDeserializer : ValueDeserializer<JWKSet>() {
+            override fun deserialize(
+                p: JsonParser,
+                ctxt: DeserializationContext,
+            ): JWKSet {
+                val node: JsonNode = p.readValueAsTree()
+                return JWKSet.parse(node.toString())
             }
         }
 
