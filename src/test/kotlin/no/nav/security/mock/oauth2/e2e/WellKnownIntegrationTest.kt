@@ -110,6 +110,16 @@ class WellKnownIntegrationTest {
     }
 
     @Test
+    fun `well-known should not mention client authentication methods unless client assertions are validated`() {
+        withMockOAuth2Server {
+            client.get(this.wellKnownUrl("default")).parse<Map<String, Any>>().asClue {
+                it.containsKey("token_endpoint_auth_methods_supported") shouldBe false
+                it.containsKey("token_endpoint_auth_signing_alg_values_supported") shouldBe false
+            }
+        }
+    }
+
+    @Test
     fun `get to well-known url with IPv6 host header should not crash and reflect the proxy-aware issuer`() {
         withMockOAuth2Server {
             val port = this.wellKnownUrl("default").port
