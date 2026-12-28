@@ -37,12 +37,17 @@ data class OAuth2Config
         val refreshTokenExpiry: Long = DEFAULT_REFRESH_TOKEN_EXPIRY,
         val refreshTokenLimit: Int = DEFAULT_REFRESH_TOKEN_LIMIT,
         val authorizationCodeLimit: Int = DEFAULT_AUTHORIZATION_CODE_LIMIT,
+        val pushedAuthorizationRequests: Boolean = false,
+        val pushedAuthorizationRequestExpiry: Long = DEFAULT_PUSHED_AUTHORIZATION_REQUEST_EXPIRY,
     ) {
         init {
             require(refreshTokenExpiry >= 0) { "refreshTokenExpiry must be 0 (no expiry) or a number of seconds, was $refreshTokenExpiry" }
             require(refreshTokenLimit >= 0) { "refreshTokenLimit must be 0 (no limit) or a positive number, was $refreshTokenLimit" }
             require(authorizationCodeLimit >= 0) {
                 "authorizationCodeLimit must be 0 (no limit) or a positive number, was $authorizationCodeLimit"
+            }
+            require(pushedAuthorizationRequestExpiry > 0) {
+                "pushedAuthorizationRequestExpiry must be a positive number of seconds, was $pushedAuthorizationRequestExpiry"
             }
         }
 
@@ -133,6 +138,7 @@ data class OAuth2Config
             const val DEFAULT_REFRESH_TOKEN_EXPIRY: Long = 24 * 60 * 60
             const val DEFAULT_REFRESH_TOKEN_LIMIT: Int = 10_000
             const val DEFAULT_AUTHORIZATION_CODE_LIMIT: Int = 10_000
+            const val DEFAULT_PUSHED_AUTHORIZATION_REQUEST_EXPIRY: Long = 600
 
             fun fromJson(json: String): OAuth2Config = jacksonObjectMapper().readValue(json)
         }

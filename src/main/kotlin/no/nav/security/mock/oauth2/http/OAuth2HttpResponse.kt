@@ -79,10 +79,20 @@ data class WellKnown(
     val codeChallengeMethodsSupported: List<String> = listOf("plain", "S256"),
     @JsonProperty("request_uri_parameter_supported")
     val requestUriParameterSupported: Boolean = false,
+    @JsonProperty("pushed_authorization_request_endpoint")
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val pushedAuthorizationRequestEndpoint: String? = null,
     @JsonProperty("scopes_supported")
     val scopesSupported: List<String> = listOf("openid"),
     @JsonProperty("claims_supported")
     val claimsSupported: List<String> = listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid"),
+)
+
+data class PushedAuthorizationResponse(
+    @JsonProperty("request_uri")
+    val requestUri: String,
+    @JsonProperty("expires_in")
+    val expiresIn: Long,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)

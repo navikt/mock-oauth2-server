@@ -42,6 +42,11 @@ internal fun requestNotSupported(): Nothing = throw OAuth2Exception(OAuth2Error.
 
 internal fun requestUriNotSupported(): Nothing = throw OAuth2Exception(OAuth2Error.REQUEST_URI_NOT_SUPPORTED, "the request_uri parameter is not supported")
 
+internal fun invalidRequestUri(): Nothing =
+    "the request_uri is unknown, expired, already used or was not issued to this client".let {
+        throw OAuth2Exception(OAuth2Error.INVALID_REQUEST_URI.setDescription(it), it)
+    }
+
 internal fun invalidClient(message: String): Nothing = throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(message), message)
 
 fun notFound(message: String): Nothing = throw OAuth2Exception(ErrorObject("not_found", "Resource not found", HTTPResponse.SC_NOT_FOUND), message)

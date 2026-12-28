@@ -67,6 +67,19 @@ class WellKnownIntegrationTest {
     }
 
     @Test
+    fun `well-known should advertise the pushed authorization request endpoint only when enabled`() {
+        withMockOAuth2Server {
+            client.get(wellKnownUrl("default")).parse<WellKnown>().pushedAuthorizationRequestEndpoint shouldBe null
+        }
+        withMockOAuth2Server(OAuth2Config(pushedAuthorizationRequests = true)) {
+            listOf(wellKnownUrl("default"), oauth2AuthorizationServerMetadataUrl("default")).forEach { url ->
+                client.get(url).parse<Map<String, Any>>()["pushed_authorization_request_endpoint"] shouldBe
+                    pushedAuthorizationRequestUrl("default").toString()
+            }
+        }
+    }
+
+    @Test
     fun `well-known should not advertise support for request_uri`() {
         withMockOAuth2Server {
             client.get(this.wellKnownUrl("default")).parse<Map<String, Any>>()["request_uri_parameter_supported"] shouldBe false

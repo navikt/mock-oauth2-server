@@ -17,6 +17,12 @@ internal class HttpUrlExtensionsTest {
         `verify oauth2 endpoint urls`("http://localhost/path1/path2")
     }
 
+    @Test
+    fun `issuer ids containing par should not be mistaken for the pushed authorization request path`() {
+        "http://localhost/org/par".toHttpUrl().issuerId() shouldBe "org/par"
+        "http://localhost/org/partner".toHttpUrl().toTokenEndpointUrl() shouldBe "http://localhost/org/partner/token".toHttpUrl()
+    }
+
     private fun `verify oauth2 endpoint urls`(baseUrl: String) {
         val httpUrl = baseUrl.toHttpUrl()
         httpUrl.toIssuerUrl() shouldBe baseUrl.toHttpUrl()
@@ -29,5 +35,6 @@ internal class HttpUrlExtensionsTest {
         httpUrl.toEndSessionEndpointUrl() shouldBe "$baseUrl/endsession".toHttpUrl()
         httpUrl.toRevocationEndpointUrl() shouldBe "$baseUrl/revoke".toHttpUrl()
         httpUrl.toJwksUrl() shouldBe "$baseUrl/jwks".toHttpUrl()
+        httpUrl.toPushedAuthorizationRequestUrl() shouldBe "$baseUrl/pushed-authorization-request".toHttpUrl()
     }
 }

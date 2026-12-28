@@ -595,6 +595,25 @@ Access-Control-Allow-Methods: POST, GET, OPTIONS
 
 Browser based OAuth2 clients and SPAs can call the token, JWKS and other endpoints directly without any proxy setup.
 
+### Pushed authorization requests
+
+With `OAuth2Config(pushedAuthorizationRequests = true)`, or `"pushedAuthorizationRequests": true` in `JSON_CONFIG`, a client can post its authorization request to `/{issuerId}/pushed-authorization-request` and send the user to `/{issuerId}/authorize?client_id=...&request_uri=...` ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)). The discovery documents then list `pushed_authorization_request_endpoint`.
+
+```shell
+curl -X POST "http://localhost:8080/default/pushed-authorization-request" \
+  -d client_id=myclient -d client_secret=secret \
+  -d response_type=code -d scope=openid -d redirect_uri=http://localhost:3000/callback
+```
+
+```json
+{
+  "request_uri": "urn:ietf:params:oauth:request_uri:...",
+  "expires_in": 600
+}
+```
+
+The client identifies itself in the same way as at the revocation endpoint, and the pushed request is checked like an authorization request. A `request_uri` belongs to the client and issuer that pushed it, expires, and is used up when a code (or `login_required`) is returned, so reloading the login page works. Its lifetime is checked again when the login page is submitted. Only the pushed parameters are used; other parameters sent to `/authorize` are ignored. Any other `request_uri` is still refused. Pushing a signed request object (`request`) is not supported, and pushing is never required.
+
 ### Debugger
 
 Point your browser to `http://localhost:8080/default/debugger` to open the OAuth2 client debugger. It implements the Authorization Code Flow and lets you inspect request parameters and token responses interactively. When the authorize endpoint sends an error to the debugger, the error page shows `error`, `error_description`, `error_uri` and `state`.
@@ -627,6 +646,8 @@ When neither `JSON_CONFIG` nor `JSON_CONFIG_PATH` is set, the server looks for a
 | `refreshTokenExpiry` | Seconds a refresh token stays valid after it was issued or last used in a successful refresh, measured on the token provider's clock. A rotated token gets a full lifetime of its own. Default `86400` (24 hours); `0` disables expiry. Negative values are rejected. |
 | `refreshTokenLimit`  | Maximum number of refresh tokens kept in memory. Once exceeded, the least recently used is dropped and refreshing with it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept token takes about 1.1 KB of heap. |
 | `authorizationCodeLimit` | Maximum number of unredeemed authorization codes kept in memory. Once exceeded, the oldest is dropped and redeeming it returns `invalid_grant`. Default `10000`; `0` disables the limit. Negative values are rejected. Each kept code takes about 2.5 KB of heap. |
+| `pushedAuthorizationRequests` | `true` or `false`. When `true`, clients can push authorization requests to `/{issuerId}/pushed-authorization-request` ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)), see [Pushed authorization requests](#pushed-authorization-requests). Default `false`. |
+| `pushedAuthorizationRequestExpiry` | Seconds a `request_uri` from the pushed authorization request endpoint stays valid, measured on the token provider's clock. Default `600`. Must be positive. |
 | `httpServer`         | The HTTP server implementation to use: `NettyWrapper` (default) or `MockWebServerWrapper`, which keeps every request in memory for `takeRequest()`. Can also be a JSON object with HTTPS enabled, for either type: `{"type": "NettyWrapper", "ssl": {...}}`. In a JVM test, `OAuth2Config` defaults to `MockWebServerWrapper`. |
 | `tokenCallbacks`     | A list of [`RequestMappingTokenCallback`](src/main/kotlin/no/nav/security/mock/oauth2/token/OAuth2TokenCallback.kt) objects that define which claims to return based on request parameters.                                                                                       |
 
@@ -676,6 +697,7 @@ The first path segment in any URL is the `issuerId`. Every issuer has its own se
 | JWKS | `GET` | `/{issuerId}/jwks` | [RFC 7517](https://datatracker.ietf.org/doc/html/rfc7517) |
 | Authorize | `GET`, `POST` | `/{issuerId}/authorize` | [RFC 6749 §4.1](https://datatracker.ietf.org/doc/html/rfc6749#section-4.1), [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636), [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) |
 | Login submit (`interactiveLogin`) | `POST` | `/{issuerId}/authorize?{authorization request}` | none: the login page posts `username` and optional `claims` to the authorize URL with its query string |
+| Pushed authorization request (`pushedAuthorizationRequests`) | `POST` | `/{issuerId}/pushed-authorization-request` | [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126) |
 | Token | `POST` | `/{issuerId}/token` | [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749), [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523), [RFC 8693](https://datatracker.ietf.org/doc/html/rfc8693) |
 | UserInfo | `GET`, `POST` | `/{issuerId}/userinfo` | [OpenID Connect Core §5.3](https://openid.net/specs/openid-connect-core-1_0.html#UserInfo), [RFC 6750](https://datatracker.ietf.org/doc/html/rfc6750) |
 | Introspect | `POST` | `/{issuerId}/introspect` | [RFC 7662](https://datatracker.ietf.org/doc/html/rfc7662) |
@@ -718,6 +740,7 @@ The mock rejects invalid requests like a real authorization server, so your test
 | Endpoint | Checks like a real server | Does not check |
 |---|---|---|
 | Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
+| Pushed authorization request | that the request identifies a client, that `client_id` matches it, and the same request validation as at authorize | the client credentials |
 | Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
 | UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
 | Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
@@ -736,6 +759,7 @@ server.jwksUrl("default")
 server.userInfoUrl("default")
 server.introspectUrl("default")
 server.revocationEndpointUrl("default")
+server.pushedAuthorizationRequestUrl("default")
 server.endSessionEndpointUrl("default")
 server.baseUrl()                                       // server root URL
 ```

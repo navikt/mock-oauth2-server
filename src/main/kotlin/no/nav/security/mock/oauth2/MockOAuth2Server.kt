@@ -16,6 +16,7 @@ import no.nav.security.mock.oauth2.extensions.toAuthorizationEndpointUrl
 import no.nav.security.mock.oauth2.extensions.toEndSessionEndpointUrl
 import no.nav.security.mock.oauth2.extensions.toJwksUrl
 import no.nav.security.mock.oauth2.extensions.toOAuth2AuthorizationServerMetadataUrl
+import no.nav.security.mock.oauth2.extensions.toPushedAuthorizationRequestUrl
 import no.nav.security.mock.oauth2.extensions.toRevocationEndpointUrl
 import no.nav.security.mock.oauth2.extensions.toTokenEndpointUrl
 import no.nav.security.mock.oauth2.extensions.toUserInfoUrl
@@ -211,6 +212,12 @@ open class MockOAuth2Server(
      * @param issuerId The path or identifier for the issuer.
      */
     fun revocationEndpointUrl(issuerId: String): HttpUrl = url(issuerId).toRevocationEndpointUrl()
+
+    /**
+     * Returns the pushed authorization request endpoint (RFC 9126) for the given [issuerId].
+     * The endpoint only responds when [OAuth2Config.pushedAuthorizationRequests] is enabled.
+     */
+    fun pushedAuthorizationRequestUrl(issuerId: String): HttpUrl = url(issuerId).toPushedAuthorizationRequestUrl()
 
     /**
      * Returns the authorization server's `userinfo_endpoint` for the given [issuerId].
