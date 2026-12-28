@@ -1,6 +1,8 @@
 package no.nav.security.mock.oauth2
 
+import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.KeyType
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.Matcher
 import io.kotest.matchers.MatcherResult
@@ -67,6 +69,22 @@ internal class OAuth2ConfigTest {
         config.refreshTokenExpiry shouldBe 0
         config.refreshTokenLimit shouldBe 5
         config.authorizationCodeLimit shouldBe 0
+    }
+
+    @Test
+    fun `request object keys should be empty by default and read from json per client`() {
+        OAuth2Config.fromJson("{}").requestObjectKeys shouldBe emptyMap()
+
+        val key = RSAKeyGenerator(2048).keyID("k1").generate().toPublicJWK()
+        val json = """{"requestObjectKeys": {"client1": ${JWKSet(key)}}}"""
+
+        OAuth2Config
+            .fromJson(json)
+            .requestObjectKeys
+            .getValue("client1")
+            .keys
+            .single()
+            .keyID shouldBe "k1"
     }
 
     @Test
