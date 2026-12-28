@@ -95,6 +95,7 @@ It supports multi-issuer setups, all major OAuth2 grant types, token customizati
 - OAuth2 JWT Bearer Grant (On-Behalf-Of flow)
 - OAuth2 Token Exchange Grant
 - OAuth2 Refresh Token Grant
+- Resource indicators ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)) on the authorization and token endpoints, see [`resource` and the access token audience](#resource-indicators)
 - OAuth2 Resource Owner Password Credentials Grant
   - avoid it if you can: [RFC 9700](https://datatracker.ietf.org/doc/html/rfc9700#section-2.4) says it "MUST NOT be used", and OAuth 2.1 removes it
 
@@ -470,9 +471,28 @@ You can override `tid` by including it in your `claims` map. `azp` cannot be ove
 When using `DefaultOAuth2TokenCallback` the `aud` claim is resolved in the following order:
 
 1. The `audience` value passed explicitly to the constructor
-2. The `audience` parameter from the token request (e.g. in Token Exchange)
+2. The `audience` parameters from the token request (e.g. in Token Exchange) together with its `resource` parameters ([RFC 8707](#resource-indicators))
 3. The non-OIDC scopes from the request (e.g. for Client Credentials with scopes)
 4. Falls back to `"default"` if none of the above are present
+
+For a `RequestMappingTokenCallback`, an `aud` claim in the matched mapping is used as is. A mapping without `aud` takes the audience from the `resource` parameters.
+
+#### Resource indicators
+
+A client can name the APIs it wants a token for with one or more `resource` parameters ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)), on the authorization request and on any token request. They become the access token's `aud`; the ID token's `aud` stays the `client_id`. No configuration is needed.
+
+```shell
+curl http://localhost:8080/default/token -d grant_type=client_credentials -d client_id=app -d client_secret=secret \
+  -d resource=https://api.example.com/
+```
+
+- A `resource` must be an absolute URI without a fragment, otherwise the request is refused with `invalid_target`.
+- Resources named on the authorization request limit what the code and its refresh tokens can be used for. A token request may name some of them; naming another one is refused with `invalid_target`.
+- A token request without `resource` gets all of the granted resources. Narrowing one access token does not narrow the refresh token.
+- If the authorization request named no resource, those on the code exchange become the granted resources.
+- If neither named one, a refresh may name any resource.
+
+The mock has no registry of resources, so it accepts any well-formed one, and it does not change the `scope` per resource.
 
 ## More features
 
@@ -717,8 +737,8 @@ The mock rejects invalid requests like a real authorization server, so your test
 
 | Endpoint | Checks like a real server | Does not check |
 |---|---|---|
-| Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
-| Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
+| Authorize | request parameters, `redirect_uri` format, PKCE method, `resource` format | whether `client_id` and `redirect_uri` are registered, whether a `resource` exists |
+| Token | authorization codes, PKCE, refresh tokens, client authentication, `resource` format and that it was granted | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
 | UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
 | Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
 | Revoke | that the client is identified, and that a refresh token belongs to that client | client credentials; access tokens stay valid until they expire |

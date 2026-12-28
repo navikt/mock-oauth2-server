@@ -613,6 +613,38 @@ internal class OAuth2TokenCallbackTest {
         }
 
         @Test
+        fun `requested resources should become the audience unless one is configured`() {
+            val tokenRequest = clientCredentialsRequest("scope" to "read", "resource" to "https://api.example.com/")
+
+            DefaultOAuth2TokenCallback().audience(tokenRequest) shouldBe listOf("https://api.example.com/")
+            DefaultOAuth2TokenCallback(audience = listOf("configured")).audience(tokenRequest) shouldBe listOf("configured")
+        }
+
+        @Test
+        fun `token exchange audience and resource parameters should both become the audience`() {
+            val tokenRequest =
+                nimbusTokenRequest(
+                    clientId,
+                    "grant_type" to "urn:ietf:params:oauth:grant-type:token-exchange",
+                    "subject_token_type" to "urn:ietf:params:oauth:token-type:jwt",
+                    "subject_token" to "token",
+                    "audience" to "logical-api",
+                    "resource" to "https://api.example.com/",
+                )
+
+            DefaultOAuth2TokenCallback().audience(tokenRequest) shouldBe listOf("logical-api", "https://api.example.com/")
+        }
+
+        @Test
+        fun `a request mapping without aud should take the audience from the requested resources`() {
+            val callback = RequestMappingTokenCallback("default", listOf(RequestMapping("grant_type", "*", mapOf("sub" to "mapped"))))
+            val tokenRequest = clientCredentialsRequest("resource" to "https://api.example.com/")
+
+            callback.audience(tokenRequest) shouldBe listOf("https://api.example.com/")
+            callback.withExtraMatchParams(mapOf("subject" to "alice")).audience(tokenRequest) shouldBe listOf("https://api.example.com/")
+        }
+
+        @Test
         fun `Allow overriding tid`() {
             val tokenRequest = clientCredentialsRequest()
             DefaultOAuth2TokenCallback().asClue {

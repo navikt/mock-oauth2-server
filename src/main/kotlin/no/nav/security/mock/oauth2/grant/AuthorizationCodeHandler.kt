@@ -115,16 +115,21 @@ internal class AuthorizationCodeHandler(
 
         verifyClientAndRedirectUri(authorizationRequest, tokenRequest)
         authorizationRequest.verifyPkce(tokenRequest)
+        val authorizedResources = authorizationRequest.resources.orEmpty()
+        tokenRequest.requireResourcesWithin(authorizedResources)
+        // a code requested without resource is granted the resources the client names when redeeming it
+        val grantedResources = authorizedResources.ifEmpty { tokenRequest.resourcesOrEmpty() }
+        val resourceTokenRequest = request.asTokenRequestForResources(grantedResources)
 
         val scope = tokenRequest.scope?.toString()
         val nonce = oidcRequest?.nonce?.value
         val tokenCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: oAuth2TokenCallback
         val loginTokenCallbackOrDefault = issued.login?.let { LoginOAuth2TokenCallback(it, tokenCallback) } ?: tokenCallback
         val idTokenSubject =
-            oidcRequest?.let { loginTokenCallbackOrDefault.subject(tokenRequest) ?: UUID.randomUUID().toString() }
+            oidcRequest?.let { loginTokenCallbackOrDefault.subject(resourceTokenRequest) ?: UUID.randomUUID().toString() }
         val idToken =
-            idTokenSubject?.let { tokenProvider.idToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, it, authTime) }
-        val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce)
+            idTokenSubject?.let { tokenProvider.idToken(resourceTokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce, it, authTime) }
+        val accessToken: SignedJWT = tokenProvider.accessToken(resourceTokenRequest, issuerUrl, loginTokenCallbackOrDefault, nonce)
         val refreshToken: RefreshToken =
             refreshTokenManager.refreshToken(
                 RefreshTokenState(
@@ -135,6 +140,7 @@ internal class AuthorizationCodeHandler(
                     authorizationRequest.scope ?: Scope(),
                     issuedFromCode = code,
                     openIdRequested = oidcRequest != null,
+                    grantedResources = grantedResources,
                 ),
                 nonce,
             )

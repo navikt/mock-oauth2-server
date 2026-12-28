@@ -45,17 +45,19 @@ internal class RefreshTokenGrantHandler(
                 .withinGrantedScope(storedState.grantedScope)
                 ?.takeUnless { it.isEmpty() }
                 ?.toString()
+        tokenRequest.requireResourcesWithin(storedState.grantedResources)
+        val resourceTokenRequest = request.asTokenRequestForResources(storedState.grantedResources)
         if (rotateRefreshToken) {
             refreshToken = refreshTokenManager.rotate(refreshToken)
         }
         val resolvedCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: storedCallback
         val idToken =
             if (storedState.openIdRequested) {
-                tokenProvider.idToken(tokenRequest, issuerUrl, resolvedCallback, null, storedState.idTokenSubject, storedState.authTime)
+                tokenProvider.idToken(resourceTokenRequest, issuerUrl, resolvedCallback, null, storedState.idTokenSubject, storedState.authTime)
             } else {
                 null
             }
-        val accessToken: SignedJWT = tokenProvider.accessToken(tokenRequest, issuerUrl, resolvedCallback)
+        val accessToken: SignedJWT = tokenProvider.accessToken(resourceTokenRequest, issuerUrl, resolvedCallback)
         if (!rotateRefreshToken) {
             refreshTokenManager.markUsed(refreshToken)
         }

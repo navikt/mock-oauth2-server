@@ -177,6 +177,7 @@ class OAuth2HttpRequestHandler(
             OAuth2Error.ACCESS_DENIED,
             OAuth2Error.UNSUPPORTED_RESPONSE_TYPE,
             OAuth2Error.INVALID_SCOPE,
+            OAuth2Error.INVALID_TARGET,
             OAuth2Error.SERVER_ERROR,
             OAuth2Error.TEMPORARILY_UNAVAILABLE,
             OAuth2Error.REQUEST_NOT_SUPPORTED,
