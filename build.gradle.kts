@@ -5,21 +5,21 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 val assertjVersion = "3.27.7"
 val kotlinLoggingVersion = "8.0.7"
-val logbackVersion = "1.6.8"
+val logbackVersion = "1.6.10"
 val slf4jVersion = "2.0.20"
-val nimbusSdkVersion = "11.39"
+val nimbusSdkVersion = "11.39.1"
 val mockWebServerVersion = "5.5.1"
-val jacksonVersion = "3.3.0"
+val jacksonVersion = "3.3.1"
 val jackson2TestVersion = "2.23.0"
-val nettyVersion = "4.2.21.Final"
+val nettyVersion = "4.2.22.Final"
 val junitJupiterVersion = "6.1.3"
 val freemarkerVersion = "2.3.35"
-val kotestVersion = "6.2.7"
+val kotestVersion = "6.3.0"
 val bouncyCastleVersion = "1.87"
 val httpCore5Version = "5.5"
-val springBootVersion = "4.2.0"
-val reactorTestVersion = "3.9.0"
-val ktorVersion = "3.6.2"
+val springBootVersion = "4.2.1"
+val reactorTestVersion = "3.9.1"
+val ktorVersion = "3.6.3"
 
 val mainClassKt = "no.nav.security.mock.oauth2.StandaloneMockOAuth2ServerKt"
 
@@ -28,10 +28,10 @@ plugins {
     alias(libs.plugins.kotlin.jvm) // refers to plugin declared in gradle/libs.versions.toml
     id("se.patrikerdes.use-latest-versions") version "0.2.19"
     id("io.github.ben-manes.versions") version "0.67.0"
-    id("org.jmailen.kotlinter") version "5.7.0"
-    id("com.google.cloud.tools.jib") version "3.5.5"
+    id("org.jmailen.kotlinter") version "6.0.0"
+    id("com.google.cloud.tools.jib") version "3.5.6"
     id("com.vanniktech.maven.publish") version "0.37.0"
-    id("org.jetbrains.dokka") version "2.3.0"
+    id("org.jetbrains.dokka") version "2.3.1"
     id("io.github.usefulness.maven-sympathy") version "0.3.0"
     alias(libs.plugins.kotlin.serialization)
     `java-library`
@@ -84,6 +84,21 @@ fun String.toVersionRank() =
     (split(".").map { it.toInt() } + listOf(0, 0)).take(3).fold(0) { rank, part -> rank * 1000 + part }
 
 apply(plugin = "org.jmailen.kotlinter")
+
+configurations.named("ktlint") {
+    resolutionStrategy {
+        // Remove once ktlint resolves patched versions: https://github.com/ktlint/ktlint/issues/3625
+        force(
+            "com.google.guava:guava:33.8.0-jre", // GHSA-xxph-c9ww-hj94
+            "io.opentelemetry:opentelemetry-api:1.67.0", // GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx
+        )
+        dependencySubstitution {
+            substitute(module("org.lz4:lz4-java"))
+                .using(module("at.yawk.lz4:lz4-java:1.17.0"))
+                .because("CVE-2026-106451 and related LZ4 fixes are published under the relocated coordinate")
+        }
+    }
+}
 
 repositories {
     mavenCentral()
@@ -196,8 +211,8 @@ configurations {
                 // platform, but Dokka's generator config isn't, so force it here too.
                 "com.fasterxml.jackson.core:jackson-databind:$jackson2TestVersion", // GHSA-5jmj-h7xm-6q6v et al
                 "com.fasterxml.jackson.core:jackson-core:$jackson2TestVersion", // GHSA-r7wm-3cxj-wff9
-                "org.apache.httpcomponents.client5:httpclient5:5.6.5", // GHSA-hjcp-jmpx-g3qm, via ktor-client-apache5
-                "org.apache.httpcomponents.core5:httpcore5:5.5", // GHSA-hf6x-8p5f-cgmf
+                "org.apache.httpcomponents.client5:httpclient5:5.7", // GHSA-hjcp-jmpx-g3qm, via ktor-client-apache5
+                "org.apache.httpcomponents.core5:httpcore5:5.5.1", // GHSA-hf6x-8p5f-cgmf
                 "org.apache.httpcomponents.core5:httpcore5-h2:5.5", // GHSA-v3jc-474w-2wm6
                 "org.apache.logging.log4j:log4j-api:2.26.1", // GHSA-qv9r-c865-cp47, via spring-boot-starter-logging
                 "org.jsoup:jsoup:1.24.1", // GHSA-pmhh-3w7g-xqp8, via spring-boot-starter-test

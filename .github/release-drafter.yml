@@ -1,31 +1,15 @@
 name-template: $RESOLVED_VERSION
 tag-template: $RESOLVED_VERSION
-version-resolver:
-  major:
-    labels:
-      - 'breaking'
-  minor:
-    labels:
-      - 'feature'
-      - 'enhancement'
-  patch:
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
-      - 'security findings'
-      - 'chore'
-      - 'dependencies'
-      - 'bump'
-  default: patch
-change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) @$CHANGE_AUTHOR'
 categories:
   - title: '🚀 Features'
+    semver-increment: 'minor'
     when:
       labels:
         - 'feature'
         - 'enhancement'
   - title: '⚠️ Breaking Changes'
+    semver-increment: 'major'
     when:
       labels:
         - 'breaking'
@@ -52,6 +36,8 @@ categories:
     when:
       labels:
         - 'skip-changelog'
+  - type: 'version-resolver'
+    semver-increment: 'patch'
 template: |
   ## What's Changed
   $CHANGES
