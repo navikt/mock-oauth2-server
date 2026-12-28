@@ -85,6 +85,21 @@ fun String.toVersionRank() =
 
 apply(plugin = "org.jmailen.kotlinter")
 
+configurations.named("ktlint") {
+    resolutionStrategy {
+        // Remove once ktlint resolves patched versions: https://github.com/ktlint/ktlint/issues/3625
+        force(
+            "com.google.guava:guava:33.8.0-jre", // GHSA-xxph-c9ww-hj94
+            "io.opentelemetry:opentelemetry-api:1.67.0", // GHSA-ccrj-gw8r-854m, GHSA-rcgg-9c38-7xpx
+        )
+        dependencySubstitution {
+            substitute(module("org.lz4:lz4-java"))
+                .using(module("at.yawk.lz4:lz4-java:1.17.0"))
+                .because("CVE-2026-106451 and related LZ4 fixes are published under the relocated coordinate")
+        }
+    }
+}
+
 repositories {
     mavenCentral()
 }
