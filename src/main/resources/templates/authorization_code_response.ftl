@@ -9,6 +9,9 @@
     <#if state??>
     <input type="hidden" name="state" value="${state}"/>
     </#if>
+    <#if iss??>
+    <input type="hidden" name="iss" value="${iss}"/>
+    </#if>
 </form>
 </body>
 </html>

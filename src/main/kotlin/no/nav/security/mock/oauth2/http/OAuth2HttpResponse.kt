@@ -79,6 +79,9 @@ data class WellKnown(
     val codeChallengeMethodsSupported: List<String> = listOf("plain", "S256"),
     @JsonProperty("request_uri_parameter_supported")
     val requestUriParameterSupported: Boolean = false,
+    @JsonProperty("authorization_response_iss_parameter_supported")
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val authorizationResponseIssParameterSupported: Boolean? = null,
     @JsonProperty("scopes_supported")
     val scopesSupported: List<String> = listOf("openid"),
     @JsonProperty("claims_supported")
@@ -191,6 +194,7 @@ fun authenticationSuccess(authenticationSuccessResponse: AuthenticationSuccessRe
                         authenticationSuccessResponse.redirectionURI.toString(),
                         authenticationSuccessResponse.authorizationCode.value,
                         authenticationSuccessResponse.state?.value,
+                        authenticationSuccessResponse.issuer?.value,
                     ),
             ).withNoStore()
         }

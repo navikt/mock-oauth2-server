@@ -70,6 +70,12 @@ internal class OAuth2ConfigTest {
     }
 
     @Test
+    fun `authorization response issuer should be off unless set in json`() {
+        OAuth2Config.fromJson("{}").authorizationResponseIssuer shouldBe false
+        OAuth2Config.fromJson("""{"authorizationResponseIssuer": true}""").authorizationResponseIssuer shouldBe true
+    }
+
+    @Test
     fun `create full config from json with multiple tokenCallbacks`() {
         val config = OAuth2Config.fromJson(configJson)
         config.interactiveLogin shouldBe true

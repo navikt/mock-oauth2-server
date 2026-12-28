@@ -7,6 +7,7 @@ import com.nimbusds.oauth2.sdk.AuthorizationRequest
 import com.nimbusds.oauth2.sdk.OAuth2Error
 import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.TokenRequest
+import com.nimbusds.oauth2.sdk.id.Issuer
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest
 import com.nimbusds.openid.connect.sdk.AuthenticationSuccessResponse
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -57,6 +58,7 @@ internal class AuthorizationCodeHandler(
         issuerId: String,
         authorizationRequest: AuthorizationRequest,
         login: Login? = null,
+        issuer: Issuer? = null,
     ): AuthenticationSuccessResponse {
         when {
             authorizationRequest.responseType.impliesCodeFlow() -> {
@@ -76,6 +78,7 @@ internal class AuthorizationCodeHandler(
                     null,
                     authorizationRequest.state,
                     null,
+                    issuer,
                     authorizationRequest.responseMode,
                 )
             }
