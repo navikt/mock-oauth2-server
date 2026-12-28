@@ -9,6 +9,7 @@ import com.nimbusds.oauth2.sdk.Scope
 import com.nimbusds.oauth2.sdk.TokenRequest
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.security.mock.oauth2.OAuth2Exception
+import no.nav.security.mock.oauth2.dpop.DPoP
 import no.nav.security.mock.oauth2.extensions.clientIdAsString
 import no.nav.security.mock.oauth2.extensions.expiresIn
 import no.nav.security.mock.oauth2.extensions.issuerId
@@ -24,6 +25,7 @@ internal class RefreshTokenGrantHandler(
     private val tokenProvider: OAuth2TokenProvider,
     private val refreshTokenManager: RefreshTokenManager,
     private val rotateRefreshToken: Boolean = false,
+    private val dpop: DPoP? = null,
     private val enqueuedCallbackSupplier: ((issuerId: String) -> OAuth2TokenCallback?)? = null,
 ) : GrantHandler {
     override fun tokenResponse(
@@ -39,6 +41,10 @@ internal class RefreshTokenGrantHandler(
             refreshTokenManager.state(refreshToken)
                 ?: throw OAuth2Exception(OAuth2Error.INVALID_GRANT.setDescription("unknown refresh_token"), "unknown refresh_token")
         storedState.requireIssuedTo(issuerId, tokenRequest.clientIdAsString())
+        val proofKey = dpop?.proofKey(request)
+        if (storedState.dpopKey != null && storedState.dpopKey != proofKey) {
+            refreshTokenMismatch("refresh_token is bound to a DPoP key that was not proven", "refresh_token DPoP key mismatch")
+        }
         val storedCallback = storedState.tokenCallback
         val scope: String? =
             tokenRequest.scope
@@ -47,6 +53,9 @@ internal class RefreshTokenGrantHandler(
                 ?.toString()
         if (rotateRefreshToken) {
             refreshToken = refreshTokenManager.rotate(refreshToken)
+        }
+        if (proofKey != null && tokenRequest.clientAuthentication == null) {
+            refreshTokenManager.bindToKey(refreshToken, proofKey)
         }
         val resolvedCallback = enqueuedCallbackSupplier?.invoke(issuerId) ?: storedCallback
         val idToken =

@@ -24,6 +24,7 @@ internal data class RefreshTokenState(
     val lastUsedAt: Instant? = null,
     val issuedFromCode: AuthorizationCode? = null,
     val openIdRequested: Boolean = true,
+    val dpopKey: String? = null,
 )
 
 internal class RefreshTokenManager(
@@ -50,6 +51,15 @@ internal class RefreshTokenManager(
         synchronized(leastRecentlyUsedFirst) {
             val state = leastRecentlyUsedFirst.remove(refreshToken) ?: return
             leastRecentlyUsedFirst[refreshToken] = state.copy(lastUsedAt = now())
+        }
+    }
+
+    fun bindToKey(
+        refreshToken: RefreshToken,
+        thumbprint: String,
+    ) {
+        synchronized(leastRecentlyUsedFirst) {
+            leastRecentlyUsedFirst.computeIfPresent(refreshToken) { _, state -> state.copy(dpopKey = thumbprint) }
         }
     }
 

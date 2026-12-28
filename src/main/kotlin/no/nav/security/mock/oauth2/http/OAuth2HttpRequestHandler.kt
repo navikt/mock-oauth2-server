@@ -25,6 +25,9 @@ import io.netty.handler.codec.http.HttpHeaderNames
 import no.nav.security.mock.oauth2.OAuth2Config
 import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.debugger.DebuggerRequestHandler
+import no.nav.security.mock.oauth2.dpop.DPOP
+import no.nav.security.mock.oauth2.dpop.DPoP
+import no.nav.security.mock.oauth2.dpop.DPoPException
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.AUTHORIZATION
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.END_SESSION
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.JWKS
@@ -77,6 +80,8 @@ private val log = KotlinLogging.logger {}
 
 private val grantsThatTakeEnqueuedCallbackAfterValidation = setOf(AUTHORIZATION_CODE, REFRESH_TOKEN)
 
+private val SHA256_THUMBPRINT = Regex("[A-Za-z0-9_-]{43}")
+
 private fun URI.isHttp() = scheme?.lowercase() in setOf("http", "https")
 
 private fun AuthorizationRequest.requireHttpFormPostCallback() {
@@ -111,6 +116,13 @@ private fun OAuth2HttpRequest.asValidAuthorizationRequest(): AuthorizationReques
     }
 }
 
+private fun AuthorizationRequest.requireWellFormedDpopKey() {
+    val thumbprint = dPoPJWKThumbprintConfirmation?.value?.toString() ?: return
+    if (!thumbprint.matches(SHA256_THUMBPRINT)) {
+        invalidRequest("dpop_jkt must be a base64url encoded SHA-256 JWK thumbprint")
+    }
+}
+
 private fun AuthorizationRequest.loginRequired() = AuthenticationErrorResponse(redirectionURI, OIDCError.LOGIN_REQUIRED, state, impliedResponseMode())
 
 class OAuth2HttpRequestHandler(
@@ -126,6 +138,8 @@ class OAuth2HttpRequestHandler(
             now = config.tokenProvider::now,
         )
 
+    private val dpop: DPoP? = if (config.dpop) DPoP(config.dpopRequireNonce) else null
+
     private val grantHandlers: Map<GrantType, GrantHandler> =
         mapOf(
             AUTHORIZATION_CODE to
@@ -134,12 +148,13 @@ class OAuth2HttpRequestHandler(
                     refreshTokenManager,
                     ::pollTokenCallback,
                     codeLimit = config.authorizationCodeLimit.takeIf { it != 0 },
+                    dpop = dpop,
                 ),
             CLIENT_CREDENTIALS to ClientCredentialsGrantHandler(config.tokenProvider),
-            JWT_BEARER to JwtBearerGrantHandler(config.tokenProvider),
-            TOKEN_EXCHANGE to TokenExchangeGrantHandler(config.tokenProvider),
+            JWT_BEARER to JwtBearerGrantHandler(config.tokenProvider, dropInheritedKeyBinding = config.dpop),
+            TOKEN_EXCHANGE to TokenExchangeGrantHandler(config.tokenProvider, dropInheritedKeyBinding = config.dpop),
             REFRESH_TOKEN to
-                RefreshTokenGrantHandler(config.tokenProvider, refreshTokenManager, config.rotateRefreshToken, ::pollTokenCallback),
+                RefreshTokenGrantHandler(config.tokenProvider, refreshTokenManager, config.rotateRefreshToken, dpop, ::pollTokenCallback),
             PASSWORD to PasswordGrantHandler(config.tokenProvider),
         )
 
@@ -148,6 +163,7 @@ class OAuth2HttpRequestHandler(
         val errorObject: ErrorObject =
             when (error) {
                 is OAuth2Exception -> error.errorObject
+                is DPoPException -> error.errorObject
                 is ParseException -> error.errorObject ?: OAuth2Error.INVALID_REQUEST.setDescription("failed to parse request: $msg")
                 is GeneralException -> error.errorObject
                 else -> null
@@ -164,6 +180,7 @@ class OAuth2HttpRequestHandler(
             if (log.isDebugEnabled()) log.info(error) { message } else log.info { message }
         }
         request.authorizationErrorResponse(errorObject)
+            ?: (error as? DPoPException)?.let { oauth2Error(errorObject).withHeaders(it.headers) }
             ?: oauth2Error(errorObject)
                 .let { response ->
                     request.wwwAuthenticate(errorObject)?.let { response.withHeader(HttpHeaderNames.WWW_AUTHENTICATE.toString(), it) } ?: response
@@ -235,8 +252,8 @@ class OAuth2HttpRequestHandler(
             token()
             endSession()
             revocation(refreshTokenManager)
-            userInfo(config.tokenProvider)
-            introspect(config.tokenProvider)
+            userInfo(config.tokenProvider, dpop)
+            introspect(config.tokenProvider, config.dpop)
             preflight()
             staticAssets()
             get("/favicon.ico") { OAuth2HttpResponse(status = 200) }
@@ -251,6 +268,7 @@ class OAuth2HttpRequestHandler(
             json(
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
+                    dpopSigningAlgValuesSupported = DPoP.SIGNING_ALGORITHMS.map { alg -> alg.name }.takeIf { config.dpop },
                 ),
             )
         }
@@ -272,6 +290,7 @@ class OAuth2HttpRequestHandler(
                     authorize(it, authorizationCodeHandler)
                 } else {
                     val authRequest = it.asValidAuthorizationRequest()
+                    if (config.dpop) authRequest.requireWellFormedDpopKey()
                     val login: Login = loginRequestHandler.loginSubmit(it)
                     authenticationSuccess(authorizationCodeHandler.authorizationCodeResponse(it.url.issuerId(), authRequest, login))
                 }
@@ -283,6 +302,7 @@ class OAuth2HttpRequestHandler(
         authorizationCodeHandler: AuthorizationCodeHandler,
     ): OAuth2HttpResponse {
         val authRequest = request.asValidAuthorizationRequest()
+        if (config.dpop) authRequest.requireWellFormedDpopKey()
         return when {
             config.interactiveLogin && authRequest.isPromptNone() -> {
                 authenticationError(authRequest.loginRequired())
@@ -364,6 +384,8 @@ class OAuth2HttpRequestHandler(
                 it.requireWellFormedBasicAuthentication()
                 val grantType = it.grantType()
                 val issuerId = it.url.issuerId()
+                // verified before an enqueued callback is taken, so that a rejected proof does not consume it
+                val proofKey = dpop?.verifyTokenRequest(it)
                 val tokenCallback: OAuth2TokenCallback =
                     if (grantType in grantsThatTakeEnqueuedCallbackAfterValidation) {
                         configuredTokenCallbackOrDefault(issuerId)
@@ -372,9 +394,17 @@ class OAuth2HttpRequestHandler(
                     }
                 val grantHandler: GrantHandler = grantHandlers[grantType] ?: unsupportedGrantType(grantType)
                 val tokenResponse = grantHandler.tokenResponse(it, it.url.toIssuerUrl(), tokenCallback)
-                json(tokenResponse).withNoStore()
+                json(proofKey?.let { key -> tokenResponse.boundTo(key, issuerId) } ?: tokenResponse).withNoStore()
             }
         }
+
+    private fun OAuth2TokenResponse.boundTo(
+        proofKey: String,
+        issuerId: String,
+    ): OAuth2TokenResponse {
+        val boundToken = config.tokenProvider.bindToKey(checkNotNull(accessToken), issuerId, proofKey)
+        return copy(tokenType = DPOP, accessToken = boundToken.serialize())
+    }
 
     private fun Route.Builder.staticAssets() =
         apply {

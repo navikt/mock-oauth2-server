@@ -83,6 +83,9 @@ data class WellKnown(
     val scopesSupported: List<String> = listOf("openid"),
     @JsonProperty("claims_supported")
     val claimsSupported: List<String> = listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid"),
+    @JsonProperty("dpop_signing_alg_values_supported")
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val dpopSigningAlgValuesSupported: List<String>? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -137,6 +140,8 @@ fun OAuth2HttpResponse.withHeader(
     name: String,
     value: String,
 ): OAuth2HttpResponse = copy(headers = headers.newBuilder().set(name, value).build())
+
+internal fun OAuth2HttpResponse.withHeaders(additional: Headers): OAuth2HttpResponse = copy(headers = headers.newBuilder().addAll(additional).build())
 
 fun html(content: String): OAuth2HttpResponse =
     OAuth2HttpResponse(

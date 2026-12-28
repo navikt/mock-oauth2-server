@@ -8,6 +8,8 @@ import com.nimbusds.jwt.util.DateUtils
 import com.nimbusds.oauth2.sdk.OAuth2Error
 import io.github.oshai.kotlinlogging.KotlinLogging
 import no.nav.security.mock.oauth2.OAuth2Exception
+import no.nav.security.mock.oauth2.dpop.DPOP
+import no.nav.security.mock.oauth2.dpop.dpopKey
 import no.nav.security.mock.oauth2.extensions.OAuth2Endpoints.INTROSPECT
 import no.nav.security.mock.oauth2.extensions.toIssuerUrl
 import no.nav.security.mock.oauth2.http.OAuth2HttpRequest
@@ -20,34 +22,38 @@ import java.util.Date
 
 private val log = KotlinLogging.logger { }
 
-internal fun Route.Builder.introspect(tokenProvider: OAuth2TokenProvider) =
-    post(INTROSPECT) { request ->
-        log.debug { "received request to introspect endpoint, returning active and claims from token" }
+internal fun Route.Builder.introspect(
+    tokenProvider: OAuth2TokenProvider,
+    dpop: Boolean = false,
+) = post(INTROSPECT) { request ->
+    log.debug { "received request to introspect endpoint, returning active and claims from token" }
 
-        if (!request.headers.authenticated()) {
-            val msg = "The client authentication was invalid"
-            throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(msg), msg)
-        }
-
-        request.verifyToken(tokenProvider)?.let {
-            json(
-                IntrospectResponse(
-                    active = true,
-                    scope = it.getStringClaim("scope"),
-                    clientId = it.getStringClaim("client_id"),
-                    username = it.getStringClaim("username"),
-                    tokenType = it.getStringClaim("token_type") ?: "Bearer",
-                    exp = it.expirationTime.epochSeconds(),
-                    iat = it.issueTime.epochSeconds(),
-                    nbf = it.notBeforeTime.epochSeconds(),
-                    sub = it.subject,
-                    aud = it.audience,
-                    iss = it.issuer,
-                    jti = it.jwtid,
-                ),
-            )
-        } ?: json(IntrospectResponse(false))
+    if (!request.headers.authenticated()) {
+        val msg = "The client authentication was invalid"
+        throw OAuth2Exception(OAuth2Error.INVALID_CLIENT.setDescription(msg), msg)
     }
+
+    request.verifyToken(tokenProvider)?.let {
+        val dpopKey = if (dpop) it.dpopKey() else null
+        json(
+            IntrospectResponse(
+                active = true,
+                scope = it.getStringClaim("scope"),
+                clientId = it.getStringClaim("client_id"),
+                username = it.getStringClaim("username"),
+                tokenType = if (dpopKey != null) DPOP else it.getStringClaim("token_type") ?: "Bearer",
+                exp = it.expirationTime.epochSeconds(),
+                iat = it.issueTime.epochSeconds(),
+                nbf = it.notBeforeTime.epochSeconds(),
+                sub = it.subject,
+                aud = it.audience,
+                iss = it.issuer,
+                jti = it.jwtid,
+                cnf = dpopKey?.let { key -> mapOf("jkt" to key) },
+            ),
+        )
+    } ?: json(IntrospectResponse(false))
+}
 
 private fun OAuth2HttpRequest.verifyToken(tokenProvider: OAuth2TokenProvider): JWTClaimsSet? {
     return try {
@@ -91,4 +97,6 @@ data class IntrospectResponse(
     val iss: String? = null,
     @JsonProperty("jti")
     val jti: String? = null,
+    @JsonProperty("cnf")
+    val cnf: Map<String, String>? = null,
 )
