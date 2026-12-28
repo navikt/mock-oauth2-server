@@ -2,6 +2,7 @@ package no.nav.security.mock.oauth2
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.jwk.JWK
+import com.nimbusds.jose.jwk.JWKSet
 import no.nav.security.mock.oauth2.http.MockWebServerWrapper
 import no.nav.security.mock.oauth2.http.NettyWrapper
 import no.nav.security.mock.oauth2.http.OAuth2HttpServer
@@ -37,12 +38,18 @@ data class OAuth2Config
         val refreshTokenExpiry: Long = DEFAULT_REFRESH_TOKEN_EXPIRY,
         val refreshTokenLimit: Int = DEFAULT_REFRESH_TOKEN_LIMIT,
         val authorizationCodeLimit: Int = DEFAULT_AUTHORIZATION_CODE_LIMIT,
+        /** Public keys per client_id. When set, `private_key_jwt` client assertions are fully validated. */
+        @JsonDeserialize(contentUsing = JwkSetDeserializer::class)
+        val clientAssertionKeys: Map<String, JWKSet>? = null,
     ) {
         init {
             require(refreshTokenExpiry >= 0) { "refreshTokenExpiry must be 0 (no expiry) or a number of seconds, was $refreshTokenExpiry" }
             require(refreshTokenLimit >= 0) { "refreshTokenLimit must be 0 (no limit) or a positive number, was $refreshTokenLimit" }
             require(authorizationCodeLimit >= 0) {
                 "authorizationCodeLimit must be 0 (no limit) or a positive number, was $authorizationCodeLimit"
+            }
+            clientAssertionKeys?.forEach { (clientId, jwkSet) ->
+                require(jwkSet.keys.isNotEmpty()) { "clientAssertionKeys must have at least one key for each client, '$clientId' has none" }
             }
         }
 
@@ -86,6 +93,13 @@ data class OAuth2Config
                     systemTime,
                 )
             }
+        }
+
+        internal class JwkSetDeserializer : ValueDeserializer<JWKSet>() {
+            override fun deserialize(
+                p: JsonParser,
+                ctxt: DeserializationContext,
+            ): JWKSet = JWKSet.parse(p.readValueAsTree<JsonNode>().toString())
         }
 
         internal class OAuth2HttpServerDeserializer : ValueDeserializer<OAuth2HttpServer>() {

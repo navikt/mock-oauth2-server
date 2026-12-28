@@ -22,6 +22,7 @@ import no.nav.security.mock.oauth2.SigningKey.signingJsonSpecified
 import no.nav.security.mock.oauth2.SigningKey.signingJsonUnsupported
 import no.nav.security.mock.oauth2.http.MockWebServerWrapper
 import no.nav.security.mock.oauth2.http.NettyWrapper
+import no.nav.security.mock.oauth2.testutils.generateRsaKey
 import org.intellij.lang.annotations.Language
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.DatabindException
@@ -67,6 +68,20 @@ internal class OAuth2ConfigTest {
         config.refreshTokenExpiry shouldBe 0
         config.refreshTokenLimit shouldBe 5
         config.authorizationCodeLimit shouldBe 0
+    }
+
+    @Test
+    fun `client assertion keys should be read from json as JWK sets and be unset by default`() {
+        OAuth2Config.fromJson("{}").clientAssertionKeys shouldBe null
+        val json = """{"clientAssertionKeys": {"my-client": {"keys": [${generateRsaKey().toPublicJWK().toJSONString()}]}}}"""
+
+        OAuth2Config
+            .fromJson(json)
+            .clientAssertionKeys
+            ?.get("my-client")
+            ?.keys
+            ?.size shouldBe 1
+        shouldThrow<DatabindException> { OAuth2Config.fromJson("""{"clientAssertionKeys": {"my-client": {"keys": []}}}""") }
     }
 
     @Test
