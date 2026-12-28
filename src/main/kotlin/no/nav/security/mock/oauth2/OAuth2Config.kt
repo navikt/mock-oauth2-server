@@ -2,6 +2,7 @@ package no.nav.security.mock.oauth2
 
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.jwk.JWK
+import com.nimbusds.jose.jwk.JWKSet
 import no.nav.security.mock.oauth2.http.MockWebServerWrapper
 import no.nav.security.mock.oauth2.http.NettyWrapper
 import no.nav.security.mock.oauth2.http.OAuth2HttpServer
@@ -21,6 +22,17 @@ import tools.jackson.module.kotlin.readValue
 import java.io.File
 import java.time.Instant
 
+/** Settings for the Identity Assertion JWT Authorization Grant (ID-JAG). */
+data class IdentityAssertionGrantConfig
+    @JvmOverloads
+    constructor(
+        /** Keys of identity providers outside this server, per issuer identifier. Issuers of this server are always trusted. */
+        @JsonDeserialize(contentUsing = OAuth2Config.JwkSetDeserializer::class)
+        val trustedIssuers: Map<String, JWKSet> = emptyMap(),
+        /** The audiences an ID-JAG can be requested for. Any audience when not set. */
+        val allowedAudiences: Set<String>? = null,
+    )
+
 data class OAuth2Config
     @JvmOverloads
     constructor(
@@ -37,6 +49,8 @@ data class OAuth2Config
         val refreshTokenExpiry: Long = DEFAULT_REFRESH_TOKEN_EXPIRY,
         val refreshTokenLimit: Int = DEFAULT_REFRESH_TOKEN_LIMIT,
         val authorizationCodeLimit: Int = DEFAULT_AUTHORIZATION_CODE_LIMIT,
+        /** When set, ID-JAGs are issued through Token Exchange and redeemed through the JWT Bearer grant. */
+        val identityAssertionGrant: IdentityAssertionGrantConfig? = null,
     ) {
         init {
             require(refreshTokenExpiry >= 0) { "refreshTokenExpiry must be 0 (no expiry) or a number of seconds, was $refreshTokenExpiry" }
@@ -86,6 +100,13 @@ data class OAuth2Config
                     systemTime,
                 )
             }
+        }
+
+        internal class JwkSetDeserializer : ValueDeserializer<JWKSet>() {
+            override fun deserialize(
+                p: JsonParser,
+                ctxt: DeserializationContext,
+            ): JWKSet = JWKSet.parse(p.readValueAsTree<JsonNode>().toString())
         }
 
         internal class OAuth2HttpServerDeserializer : ValueDeserializer<OAuth2HttpServer>() {

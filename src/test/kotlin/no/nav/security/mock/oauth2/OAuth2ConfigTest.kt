@@ -22,6 +22,7 @@ import no.nav.security.mock.oauth2.SigningKey.signingJsonSpecified
 import no.nav.security.mock.oauth2.SigningKey.signingJsonUnsupported
 import no.nav.security.mock.oauth2.http.MockWebServerWrapper
 import no.nav.security.mock.oauth2.http.NettyWrapper
+import no.nav.security.mock.oauth2.testutils.generateRsaKey
 import org.intellij.lang.annotations.Language
 import org.junit.jupiter.api.Test
 import tools.jackson.databind.DatabindException
@@ -67,6 +68,20 @@ internal class OAuth2ConfigTest {
         config.refreshTokenExpiry shouldBe 0
         config.refreshTokenLimit shouldBe 5
         config.authorizationCodeLimit shouldBe 0
+    }
+
+    @Test
+    fun `identity assertion grant should be read from json and be off by default`() {
+        OAuth2Config.fromJson("{}").identityAssertionGrant shouldBe null
+        OAuth2Config.fromJson("""{"identityAssertionGrant": {}}""").identityAssertionGrant shouldBe IdentityAssertionGrantConfig()
+        val json =
+            """{"identityAssertionGrant": {"allowedAudiences": ["https://as.example"],
+               "trustedIssuers": {"https://idp.example": {"keys": [${generateRsaKey().toPublicJWK().toJSONString()}]}}}}"""
+
+        val grant = checkNotNull(OAuth2Config.fromJson(json).identityAssertionGrant)
+
+        grant.allowedAudiences shouldBe setOf("https://as.example")
+        grant.trustedIssuers.keys shouldBe setOf("https://idp.example")
     }
 
     @Test

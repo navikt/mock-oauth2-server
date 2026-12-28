@@ -47,6 +47,9 @@ import no.nav.security.mock.oauth2.extensions.urlDecode
 import no.nav.security.mock.oauth2.grant.AuthorizationCodeHandler
 import no.nav.security.mock.oauth2.grant.ClientCredentialsGrantHandler
 import no.nav.security.mock.oauth2.grant.GrantHandler
+import no.nav.security.mock.oauth2.grant.ID_JAG_GRANT_PROFILE
+import no.nav.security.mock.oauth2.grant.ID_JAG_TOKEN_TYPE
+import no.nav.security.mock.oauth2.grant.IdentityAssertionGrant
 import no.nav.security.mock.oauth2.grant.JwtBearerGrantHandler
 import no.nav.security.mock.oauth2.grant.PasswordGrantHandler
 import no.nav.security.mock.oauth2.grant.RefreshToken
@@ -126,6 +129,8 @@ class OAuth2HttpRequestHandler(
             now = config.tokenProvider::now,
         )
 
+    private val identityAssertionGrant = config.identityAssertionGrant?.let { IdentityAssertionGrant(it, config.tokenProvider) }
+
     private val grantHandlers: Map<GrantType, GrantHandler> =
         mapOf(
             AUTHORIZATION_CODE to
@@ -136,8 +141,8 @@ class OAuth2HttpRequestHandler(
                     codeLimit = config.authorizationCodeLimit.takeIf { it != 0 },
                 ),
             CLIENT_CREDENTIALS to ClientCredentialsGrantHandler(config.tokenProvider),
-            JWT_BEARER to JwtBearerGrantHandler(config.tokenProvider),
-            TOKEN_EXCHANGE to TokenExchangeGrantHandler(config.tokenProvider),
+            JWT_BEARER to JwtBearerGrantHandler(config.tokenProvider, identityAssertionGrant),
+            TOKEN_EXCHANGE to TokenExchangeGrantHandler(config.tokenProvider, identityAssertionGrant),
             REFRESH_TOKEN to
                 RefreshTokenGrantHandler(config.tokenProvider, refreshTokenManager, config.rotateRefreshToken, ::pollTokenCallback),
             PASSWORD to PasswordGrantHandler(config.tokenProvider),
@@ -248,12 +253,19 @@ class OAuth2HttpRequestHandler(
     private fun Route.Builder.wellKnown() =
         get(OIDC_WELL_KNOWN, OAUTH2_WELL_KNOWN) {
             log.debug { "returning well-known json data for url=${it.url}" }
-            json(
+            val wellKnown =
                 it.toWellKnown().copy(
                     idTokenSigningAlgValuesSupported = listOf(config.tokenProvider.getAlgorithm().name),
-                ),
-            )
+                )
+            json(if (identityAssertionGrant == null) wellKnown else wellKnown.withIdentityAssertionGrant())
         }
+
+    private fun WellKnown.withIdentityAssertionGrant() =
+        copy(
+            grantTypesSupported = grantHandlers.keys.map { it.value }.sorted(),
+            identityChainingRequestedTokenTypesSupported = listOf(ID_JAG_TOKEN_TYPE),
+            authorizationGrantProfilesSupported = listOf(ID_JAG_GRANT_PROFILE),
+        )
 
     private fun Route.Builder.jwks() =
         get(JWKS) {

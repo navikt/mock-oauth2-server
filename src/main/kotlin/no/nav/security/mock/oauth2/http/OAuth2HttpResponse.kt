@@ -83,6 +83,15 @@ data class WellKnown(
     val scopesSupported: List<String> = listOf("openid"),
     @JsonProperty("claims_supported")
     val claimsSupported: List<String> = listOf("sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce", "auth_time", "azp", "tid"),
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("grant_types_supported")
+    val grantTypesSupported: List<String>? = null,
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("identity_chaining_requested_token_types_supported")
+    val identityChainingRequestedTokenTypesSupported: List<String>? = null,
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("authorization_grant_profiles_supported")
+    val authorizationGrantProfilesSupported: List<String>? = null,
 )
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
