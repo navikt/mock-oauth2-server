@@ -5,7 +5,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 val assertjVersion = "3.27.7"
 val kotlinLoggingVersion = "8.0.7"
-val logbackVersion = "1.6.8"
+val logbackVersion = "1.6.10"
 val slf4jVersion = "2.0.20"
 val nimbusSdkVersion = "11.39.1"
 val mockWebServerVersion = "5.5.1"
