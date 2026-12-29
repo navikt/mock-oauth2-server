@@ -52,7 +52,7 @@ internal class AuthorizationCodeHandler(
     private val codeLimit: Int? = OAuth2Config.DEFAULT_AUTHORIZATION_CODE_LIMIT,
 ) : GrantHandler {
     private var lastPurge: Instant = Instant.MIN
-    private val codesBeingExchanged: MutableSet<AuthorizationCode> = HashSet()
+    private val codeIssuersBeingExchanged: MutableMap<AuthorizationCode, String> = HashMap()
     private val codesReusedDuringExchange: MutableSet<AuthorizationCode> = HashSet()
 
     fun authorizationCodeResponse(
@@ -166,7 +166,7 @@ internal class AuthorizationCodeHandler(
         issuerId: String,
     ): Nothing {
         synchronized(codesOldestFirst) {
-            if (code in codesBeingExchanged) codesReusedDuringExchange += code
+            if (codeIssuersBeingExchanged[code] == issuerId) codesReusedDuringExchange += code
         }
         refreshTokenManager.revokeIssuedFrom(code, issuerId)
         invalidGrant("unknown or already-used authorization code")
@@ -194,11 +194,13 @@ internal class AuthorizationCodeHandler(
     private fun IssuedAuthorizationCode.isExpired(at: Instant): Boolean = Duration.between(issuedAt, at) >= RFC_6749_RECOMMENDED_MAX_CODE_LIFETIME
 
     private fun takeCodeSoItCanOnlyBeUsedOnce(code: AuthorizationCode): IssuedAuthorizationCode? =
-        synchronized(codesOldestFirst) { codesOldestFirst.remove(code)?.also { codesBeingExchanged += code } }
+        synchronized(codesOldestFirst) {
+            codesOldestFirst.remove(code)?.also { codeIssuersBeingExchanged[code] = it.issuerId }
+        }
 
     private fun finishExchange(code: AuthorizationCode): Boolean =
         synchronized(codesOldestFirst) {
-            codesBeingExchanged -= code
+            codeIssuersBeingExchanged.remove(code)
             codesReusedDuringExchange.remove(code)
         }
 

@@ -172,6 +172,24 @@ internal class AuthorizationCodeHandlerTest {
         }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
     }
 
+    @Test
+    fun `exchange should complete when the same code is rejected by another issuer`() {
+        val issuerUrl = "http://localhost/default".toHttpUrl()
+        val otherIssuerUrl = "http://localhost/other".toHttpUrl()
+        lateinit var code: String
+        lateinit var handler: AuthorizationCodeHandler
+        val checkOtherIssuerDuringExchange = { _: String ->
+            shouldThrow<OAuth2Exception> {
+                handler.tokenResponse(tokenRequest(code = code, issuerId = "other"), otherIssuerUrl, DefaultOAuth2TokenCallback())
+            }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
+            null
+        }
+        handler = AuthorizationCodeHandler(OAuth2TokenProvider(), RefreshTokenManager(), enqueuedCallbackSupplier = checkOtherIssuerDuringExchange)
+        code = handler.retrieveAuthorizationCode(Login("foo"))
+
+        handler.tokenResponse(tokenRequest(code = code), issuerUrl, DefaultOAuth2TokenCallback()).accessToken shouldNotBe null
+    }
+
     private fun AuthorizationCodeHandler.retrieveAuthorizationCode(login: Login): String =
         authorizationCodeResponse(
             issuerId = "default",
@@ -184,11 +202,12 @@ internal class AuthorizationCodeHandlerTest {
     private fun tokenRequest(
         code: String,
         redirectUri: String = "http://mycallback",
+        issuerId: String = "default",
     ): OAuth2HttpRequest =
         OAuth2HttpRequest(
             headers = Headers.headersOf("Content-Type", "application/x-www-form-urlencoded"),
             method = "POST",
-            originalUrl = "http://localhost/default/token".toHttpUrl(),
+            originalUrl = "http://localhost/$issuerId/token".toHttpUrl(),
             body =
                 "grant_type=authorization_code&" +
                     "client_id=client1&" +
