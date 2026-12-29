@@ -27,6 +27,13 @@ internal class RevokedAccessTokensTest {
     }
 
     @Test
+    fun `fingerprints should ignore ASCII padding trimmed by the JWT parser`() {
+        val token = "header.payload.signature"
+
+        RevokedAccessTokens.fingerprint("\t$token\r\n") shouldBe RevokedAccessTokens.fingerprint(token)
+    }
+
+    @Test
     fun `token that is no longer accepted should not take a place in the registry`() {
         val now = Instant.parse("2026-01-01T00:00:00Z")
         val revokedAccessTokens = RevokedAccessTokens { now }

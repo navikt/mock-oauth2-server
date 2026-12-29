@@ -351,7 +351,7 @@ class OAuth2HttpRequestHandler(
         clientId: String,
         token: String,
     ) {
-        val claims = runCatching { config.tokenProvider.verify(url.toIssuerUrl(), token) }.getOrNull() ?: return
+        val claims = runCatching { config.tokenProvider.verifyForRevocation(url.toIssuerUrl(), token) }.getOrNull() ?: return
         val owner = (claims.getClaim("azp") ?: claims.getClaim("client_id")) as? String
         if (owner == clientId) {
             revokedAccessTokens.revoke(token, claims.expirationTime.toInstant())

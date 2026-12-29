@@ -19,6 +19,7 @@ import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.testutils.subject
 import no.nav.security.mock.oauth2.testutils.toTokenResponse
 import no.nav.security.mock.oauth2.testutils.tokenRequest
+import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
 import no.nav.security.mock.oauth2.withMockOAuth2Server
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -26,6 +27,9 @@ import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Instant
+import java.util.Date
+import java.util.concurrent.atomic.AtomicReference
 
 class RevocationIntegrationTest {
     private val client: OkHttpClient = client()
@@ -107,6 +111,36 @@ class RevocationIntegrationTest {
                 it.code shouldBe 200
             }
             introspect(accessToken)["active"] shouldBe false
+        }
+    }
+
+    @Test
+    fun `access token revoked before its not-before time should stay revoked`() {
+        val now = AtomicReference(Instant.parse("2026-01-01T00:00:00Z"))
+        val notBefore = now.get().plusSeconds(300)
+        val tokenProvider = OAuth2TokenProvider(timeProvider = now::get)
+        withMockOAuth2Server(OAuth2Config(tokenProvider = tokenProvider)) {
+            val accessToken =
+                tokenProvider
+                    .jwt(
+                        mapOf("iss" to issuerUrl(issuerId).toString(), "azp" to "id", "nbf" to Date.from(notBefore)),
+                        issuerId = issuerId,
+                    ).serialize()
+            introspect(accessToken)["active"] shouldBe false
+            revokeAccessToken(accessToken, clientId = "id").use {
+                it.code shouldBe 200
+                it.body.string() shouldBe ""
+            }
+
+            now.set(notBefore.plusSeconds(1))
+
+            tokenProvider.verify(issuerUrl(issuerId), accessToken).notBeforeTime shouldBe Date.from(notBefore)
+            introspect(accessToken)["active"] shouldBe false
+            client.get(userInfoUrl(issuerId), Headers.headersOf("Authorization", "Bearer $accessToken")).use {
+                it.code shouldBe 401
+                it.header("WWW-Authenticate") shouldBe "Bearer error=\"invalid_token\""
+                it.parse<Map<String, Any>>()["error"] shouldBe "invalid_token"
+            }
         }
     }
 

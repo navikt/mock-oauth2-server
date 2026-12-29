@@ -39,7 +39,7 @@ internal class RevokedAccessTokens(
 
         fun fingerprint(accessToken: String): String = Base64URL.encode(MessageDigest.getInstance("SHA-256").digest(signingInput(accessToken))).toString()
 
-        private fun signingInput(accessToken: String): ByteArray = accessToken.substringBeforeLast('.').toByteArray()
+        private fun signingInput(accessToken: String): ByteArray = accessToken.trim { it <= ' ' }.substringBeforeLast('.').toByteArray()
 
         fun isAcceptedAt(
             expiresAt: Instant,
