@@ -74,12 +74,13 @@ internal class RefreshTokenManager(
 
     fun revoke(
         refreshToken: RefreshToken,
+        issuerId: String,
         clientId: String,
     ) {
         val revoked =
             synchronized(leastRecentlyUsedFirst) {
                 leastRecentlyUsedFirst[refreshToken]
-                    ?.takeIf { it.clientId == clientId }
+                    ?.takeIf { it.tokenCallback.issuerId() == issuerId && it.clientId == clientId }
                     ?.also { leastRecentlyUsedFirst.remove(refreshToken) }
             } ?: return
         revokedAccessTokens.revokeAll(revoked.accessTokenExpiryByFingerprint)

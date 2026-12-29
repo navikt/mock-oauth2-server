@@ -144,7 +144,7 @@ internal class AuthorizationCodeHandler(
             refreshTokenManager.recordAccessToken(refreshToken, accessToken)
 
             if (finishExchange(code)) {
-                refreshTokenManager.revoke(refreshToken, tokenRequest.clientIdAsString())
+                refreshTokenManager.revoke(refreshToken, issuerId, tokenRequest.clientIdAsString())
                 invalidGrant("authorization code was reused during the exchange")
             }
 

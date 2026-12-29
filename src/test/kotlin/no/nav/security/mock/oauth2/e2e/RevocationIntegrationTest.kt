@@ -48,7 +48,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(refreshTokenResponse.refreshToken)
             val revocationResponse =
                 client.post(
-                    this.url("/default/revoke"),
+                    revocationEndpointUrl(issuerId),
                     mapOf(
                         "client_id" to "id",
                         "client_secret" to "secret",
@@ -333,7 +333,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(login().refreshToken)
             client
                 .tokenRequest(
-                    this.revocationEndpointUrl("default"),
+                    revocationEndpointUrl(issuerId),
                     "id" to "secret",
                     mapOf("token" to refreshToken),
                 ).use {
@@ -372,7 +372,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(login().refreshToken)
             client
                 .post(
-                    this.revocationEndpointUrl("default"),
+                    revocationEndpointUrl(issuerId),
                     mapOf("client_id" to "id", "token" to refreshToken),
                 ).use {
                     it.code shouldBe 200
@@ -385,7 +385,7 @@ class RevocationIntegrationTest {
         token: String,
         tokenTypeHint: String?,
     ) = client.post(
-        this.url("/default/revoke"),
+        revocationEndpointUrl(issuerId),
         mutableMapOf(
             "client_id" to "id",
             "client_secret" to "secret",

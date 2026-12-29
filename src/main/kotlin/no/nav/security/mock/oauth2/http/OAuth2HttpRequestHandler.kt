@@ -333,7 +333,7 @@ class OAuth2HttpRequestHandler(
             val token: RefreshToken = it.formParameters.get("token") ?: missingParameter("token")
             when (val hint = it.formParameters.get("token_type_hint")) {
                 null, "refresh_token", "access_token" -> {
-                    refreshTokenManager.revoke(token, clientId)
+                    refreshTokenManager.revoke(token, it.url.issuerId(), clientId)
                     it.revokeAccessTokenOwnedBy(clientId, token)
                 }
 
