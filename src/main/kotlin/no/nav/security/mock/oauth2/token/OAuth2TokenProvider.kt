@@ -128,6 +128,11 @@ class OAuth2TokenProvider
             token: String,
         ): JWTClaimsSet = SignedJWT.parse(token).verify(issuerUrl)
 
+        internal fun verifyForRevocation(
+            issuerUrl: HttpUrl,
+            token: String,
+        ): JWTClaimsSet = SignedJWT.parse(token).verify(issuerUrl, checkNotBefore = false)
+
         private fun JWTClaimsSet.sign(
             issuerId: String,
             type: String,
@@ -203,7 +208,10 @@ class OAuth2TokenProvider
 
         private fun Instant?.orNow(): Instant = this ?: Instant.now()
 
-        private fun SignedJWT.verify(issuerUrl: HttpUrl): JWTClaimsSet {
+        private fun SignedJWT.verify(
+            issuerUrl: HttpUrl,
+            checkNotBefore: Boolean = true,
+        ): JWTClaimsSet {
             val jwtProcessor =
                 DefaultJWTProcessor<SecurityContext?>().apply {
                     jwsTypeVerifier = DefaultJOSEObjectTypeVerifier(ACCEPTED_JWT_TYPES)
@@ -214,6 +222,15 @@ class OAuth2TokenProvider
                             HashSet(listOf("iat", "exp")),
                         ) {
                             override fun currentTime(): Date = Date.from(timeProvider().orNow())
+
+                            override fun verify(
+                                claims: JWTClaimsSet,
+                                context: SecurityContext?,
+                            ) {
+                                val claimsToVerify =
+                                    if (checkNotBefore) claims else JWTClaimsSet.Builder(claims).notBeforeTime(null).build()
+                                super.verify(claimsToVerify, context)
+                            }
                         }
                 }
             return jwtProcessor.process(this, null)

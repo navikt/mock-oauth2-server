@@ -6,17 +6,20 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import no.nav.security.mock.oauth2.MockOAuth2Server
 import no.nav.security.mock.oauth2.OAuth2Config
+import no.nav.security.mock.oauth2.extensions.toIntrospectUrl
 import no.nav.security.mock.oauth2.grant.RefreshToken
 import no.nav.security.mock.oauth2.testutils.ParsedTokenResponse
 import no.nav.security.mock.oauth2.testutils.authenticationRequest
 import no.nav.security.mock.oauth2.testutils.basicAuthHeaders
 import no.nav.security.mock.oauth2.testutils.client
 import no.nav.security.mock.oauth2.testutils.clientAssertion
+import no.nav.security.mock.oauth2.testutils.get
 import no.nav.security.mock.oauth2.testutils.parse
 import no.nav.security.mock.oauth2.testutils.post
 import no.nav.security.mock.oauth2.testutils.subject
 import no.nav.security.mock.oauth2.testutils.toTokenResponse
 import no.nav.security.mock.oauth2.testutils.tokenRequest
+import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
 import no.nav.security.mock.oauth2.withMockOAuth2Server
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -24,6 +27,9 @@ import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Instant
+import java.util.Date
+import java.util.concurrent.atomic.AtomicReference
 
 class RevocationIntegrationTest {
     private val client: OkHttpClient = client()
@@ -42,7 +48,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(refreshTokenResponse.refreshToken)
             val revocationResponse =
                 client.post(
-                    this.url("/default/revoke"),
+                    revocationEndpointUrl(issuerId),
                     mapOf(
                         "client_id" to "id",
                         "client_secret" to "secret",
@@ -84,12 +90,108 @@ class RevocationIntegrationTest {
     }
 
     @Test
-    fun `revocation request with token_type_hint access_token should return 200`() {
+    fun `revoked access token should be inactive at introspection and rejected at userinfo`() {
         withMockOAuth2Server {
             val accessToken = checkNotNull(login().accessToken).serialize()
-            revoke(accessToken, tokenTypeHint = "access_token").use {
+            revokeAccessToken(accessToken, clientId = "id").use {
                 it.code shouldBe 200
             }
+            introspect(accessToken)["active"] shouldBe false
+            client.get(userInfoUrl(issuerId), Headers.headersOf("Authorization", "Bearer $accessToken")).use {
+                it.code shouldBe 401
+            }
+        }
+    }
+
+    @Test
+    fun `revoked access token without jti should be inactive at introspection`() {
+        withMockOAuth2Server {
+            val accessToken = config.tokenProvider.jwt(mapOf("iss" to issuerUrl(issuerId).toString(), "azp" to "id"), issuerId = issuerId).serialize()
+            revokeAccessToken(accessToken, clientId = "id").use {
+                it.code shouldBe 200
+            }
+            introspect(accessToken)["active"] shouldBe false
+        }
+    }
+
+    @Test
+    fun `access token revoked before its not-before time should stay revoked`() {
+        val now = AtomicReference(Instant.parse("2026-01-01T00:00:00Z"))
+        val notBefore = now.get().plusSeconds(300)
+        val tokenProvider = OAuth2TokenProvider(timeProvider = now::get)
+        withMockOAuth2Server(OAuth2Config(tokenProvider = tokenProvider)) {
+            val accessToken =
+                tokenProvider
+                    .jwt(
+                        mapOf("iss" to issuerUrl(issuerId).toString(), "azp" to "id", "nbf" to Date.from(notBefore)),
+                        issuerId = issuerId,
+                    ).serialize()
+            introspect(accessToken)["active"] shouldBe false
+            revokeAccessToken(accessToken, clientId = "id").use {
+                it.code shouldBe 200
+                it.body.string() shouldBe ""
+            }
+
+            now.set(notBefore.plusSeconds(1))
+
+            tokenProvider.verify(issuerUrl(issuerId), accessToken).notBeforeTime shouldBe Date.from(notBefore)
+            introspect(accessToken)["active"] shouldBe false
+            client.get(userInfoUrl(issuerId), Headers.headersOf("Authorization", "Bearer $accessToken")).use {
+                it.code shouldBe 401
+                it.header("WWW-Authenticate") shouldBe "Bearer error=\"invalid_token\""
+                it.parse<Map<String, Any>>()["error"] shouldBe "invalid_token"
+            }
+        }
+    }
+
+    @Test
+    fun `access token revoked by another client should stay active`() {
+        withMockOAuth2Server {
+            val accessToken = checkNotNull(login().accessToken).serialize()
+            revokeAccessToken(accessToken, clientId = "other").use {
+                it.code shouldBe 200
+            }
+            introspect(accessToken)["active"] shouldBe true
+        }
+    }
+
+    @Test
+    fun `access token without an owner claim should stay active`() {
+        withMockOAuth2Server {
+            val accessToken =
+                checkNotNull(
+                    client
+                        .tokenRequest(
+                            tokenEndpointUrl(issuerId),
+                            basicAuthHeaders("id", "secret"),
+                            mapOf("grant_type" to GrantType.CLIENT_CREDENTIALS.value),
+                        ).toTokenResponse()
+                        .accessToken,
+                )
+            accessToken.jwtClaimsSet.getClaim("azp") shouldBe null
+            accessToken.jwtClaimsSet.getClaim("client_id") shouldBe null
+
+            val serializedToken = accessToken.serialize()
+            revokeAccessToken(serializedToken, clientId = "id").use {
+                it.code shouldBe 200
+                it.body.string() shouldBe ""
+                it.header("WWW-Authenticate") shouldBe null
+            }
+            introspect(serializedToken)["active"] shouldBe true
+        }
+    }
+
+    @Test
+    fun `revoking a refresh token should revoke the access tokens issued with it`() {
+        withMockOAuth2Server {
+            val tokens = login()
+            val refreshToken = checkNotNull(tokens.refreshToken)
+            val refreshedAccessToken = checkNotNull(refresh(refreshToken).accessToken).serialize()
+            revoke(refreshToken, tokenTypeHint = "refresh_token").use {
+                it.code shouldBe 200
+            }
+            introspect(checkNotNull(tokens.accessToken).serialize())["active"] shouldBe false
+            introspect(refreshedAccessToken)["active"] shouldBe false
         }
     }
 
@@ -231,7 +333,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(login().refreshToken)
             client
                 .tokenRequest(
-                    this.revocationEndpointUrl("default"),
+                    revocationEndpointUrl(issuerId),
                     "id" to "secret",
                     mapOf("token" to refreshToken),
                 ).use {
@@ -270,7 +372,7 @@ class RevocationIntegrationTest {
             val refreshToken = checkNotNull(login().refreshToken)
             client
                 .post(
-                    this.revocationEndpointUrl("default"),
+                    revocationEndpointUrl(issuerId),
                     mapOf("client_id" to "id", "token" to refreshToken),
                 ).use {
                     it.code shouldBe 200
@@ -283,7 +385,7 @@ class RevocationIntegrationTest {
         token: String,
         tokenTypeHint: String?,
     ) = client.post(
-        this.url("/default/revoke"),
+        revocationEndpointUrl(issuerId),
         mutableMapOf(
             "client_id" to "id",
             "client_secret" to "secret",
@@ -294,6 +396,17 @@ class RevocationIntegrationTest {
             }
         },
     )
+
+    private fun MockOAuth2Server.revokeAccessToken(
+        accessToken: String,
+        clientId: String,
+    ) = client.post(
+        revocationEndpointUrl(issuerId),
+        mapOf("client_id" to clientId, "client_secret" to "secret", "token" to accessToken, "token_type_hint" to "access_token"),
+    )
+
+    private fun MockOAuth2Server.introspect(token: String): Map<String, Any> =
+        client.tokenRequest(issuerUrl(issuerId).toIntrospectUrl(), basicAuthHeaders("id", "secret"), mapOf("token" to token)).parse()
 
     private fun MockOAuth2Server.refreshShouldFail(refreshToken: RefreshToken) {
         client

@@ -12,6 +12,8 @@ import io.kotest.matchers.shouldNotBe
 import no.nav.security.mock.oauth2.OAuth2Exception
 import no.nav.security.mock.oauth2.token.DefaultOAuth2TokenCallback
 import no.nav.security.mock.oauth2.token.OAuth2TokenCallback
+import no.nav.security.mock.oauth2.token.OAuth2TokenProvider
+import no.nav.security.mock.oauth2.token.RevokedAccessTokens
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
@@ -32,18 +34,36 @@ internal class RefreshTokenManagerTest {
         val token = mgr.refreshToken(state(clientId = "owner"))
         val state = mgr.state(token)
 
-        mgr.revoke(token, "other")
+        mgr.revoke(token, "default", "other")
         mgr.state(token) shouldBe state
 
-        mgr.revoke(token, "owner")
+        mgr.revoke(token, "default", "owner")
         mgr.state(token) shouldBe null
+    }
+
+    @Test
+    fun `refresh token revocation should be scoped to its issuing issuer`() {
+        val now = Instant.parse("2026-01-01T00:00:00Z")
+        val revokedAccessTokens = RevokedAccessTokens { now }
+        val mgr = RefreshTokenManager(now = { now }, revokedAccessTokens = revokedAccessTokens)
+        val refreshToken = mgr.refreshToken(state(DefaultOAuth2TokenCallback(issuerId = "issuer"), clientId = "owner"))
+        val accessToken = OAuth2TokenProvider(systemTime = now).jwt(mapOf("sub" to "user"))
+        mgr.recordAccessToken(refreshToken, accessToken)
+
+        mgr.revoke(refreshToken, "other", "owner")
+        mgr.state(refreshToken).shouldNotBeNull()
+        revokedAccessTokens.isRevoked(accessToken.serialize()) shouldBe false
+
+        mgr.revoke(refreshToken, "issuer", "owner")
+        mgr.state(refreshToken) shouldBe null
+        revokedAccessTokens.isRevoked(accessToken.serialize()) shouldBe true
     }
 
     @Test
     fun `revoking an unknown refresh token should do nothing`() {
         val mgr = RefreshTokenManager()
 
-        mgr.revoke("unknown", "client")
+        mgr.revoke("unknown", "default", "client")
 
         mgr.state("unknown") shouldBe null
     }
@@ -166,6 +186,17 @@ internal class RefreshTokenManagerTest {
 
         now = now.plusSeconds(1)
         shouldThrow<OAuth2Exception> { mgr.state(token) }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
+    }
+
+    @Test
+    fun `recording an access token for a refresh token revoked meanwhile should fail`() {
+        val mgr = RefreshTokenManager()
+        val token = mgr.refreshToken(state())
+        mgr.revoke(token, "default", "client")
+
+        shouldThrow<OAuth2Exception> {
+            mgr.recordAccessToken(token, OAuth2TokenProvider().jwt(mapOf("sub" to "user")))
+        }.errorObject?.code shouldBe OAuth2Error.INVALID_GRANT.code
     }
 
     @Test

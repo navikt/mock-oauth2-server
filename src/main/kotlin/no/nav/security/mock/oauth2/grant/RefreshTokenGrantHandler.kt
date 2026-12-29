@@ -59,6 +59,7 @@ internal class RefreshTokenGrantHandler(
         if (!rotateRefreshToken) {
             refreshTokenManager.markUsed(refreshToken)
         }
+        refreshTokenManager.recordAccessToken(refreshToken, accessToken)
 
         return OAuth2TokenResponse(
             tokenType = "Bearer",

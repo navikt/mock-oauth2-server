@@ -719,9 +719,9 @@ The mock rejects invalid requests like a real authorization server, so your test
 |---|---|---|
 | Authorize | request parameters, `redirect_uri` format, PKCE method | whether `client_id` and `redirect_uri` are registered |
 | Token | authorization codes, PKCE, refresh tokens, client authentication | client secrets, `client_assertion` signatures, the `assertion` and `subject_token` in the JWT Bearer and Token Exchange grants, the username and password in the password grant |
-| UserInfo | the bearer token's signature, issuer and expiry | whether the access token was revoked |
-| Introspect | that the request is authenticated, and the token's signature, issuer and expiry | the client credentials, whether the access token was revoked |
-| Revoke | that the client is identified, and that a refresh token belongs to that client | client credentials; access tokens stay valid until they expire |
+| UserInfo | the bearer token's signature, issuer and expiry, and that it was not revoked | — |
+| Introspect | that the request is authenticated, and the token's signature, issuer and expiry, and that it was not revoked | the client credentials |
+| Revoke | that the client is identified, that a refresh token was issued to that client, and that an access token's `azp` or `client_id` claim matches it; otherwise it returns `200` and revokes nothing | client credentials; a resource server that validates the JWT itself still accepts a revoked access token until it expires |
 | End session | — | whether `post_logout_redirect_uri` is registered, `id_token_hint` |
 
 Validate the `assertion` and `subject_token` in your own application: a real server must check their signature, `exp` and `aud` ([RFC 7523 §3](https://datatracker.ietf.org/doc/html/rfc7523#section-3), [RFC 8693 §2.1](https://datatracker.ietf.org/doc/html/rfc8693#section-2.1)), but the mock accepts a token from any issuer, or an expired one.
@@ -734,7 +734,6 @@ server.oauth2AuthorizationServerMetadataUrl("default") // OAuth2 AS metadata URL
 server.tokenEndpointUrl("default")
 server.jwksUrl("default")
 server.userInfoUrl("default")
-server.introspectUrl("default")
 server.revocationEndpointUrl("default")
 server.endSessionEndpointUrl("default")
 server.baseUrl()                                       // server root URL
